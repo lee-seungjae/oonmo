@@ -20,6 +20,7 @@ static class BlockPaste
         ClipboardLineEndings();
         ParagraphBoundaries();
         TableBoundaries();
+        BeforeSetextHeading();
         ListBoundaries();
 
         foreach (var clip in new[] { "**강조**", "첫째\n\n둘째", "- 항목", "| 열 |\n| --- |\n| 값 |" })
@@ -260,6 +261,37 @@ static class BlockPaste
             Check(edit, expected);
             edit.Undo();
             Eq(Markdown.Write(edit.Doc), source, "표 붙여넣기 취소 시 구분선 뒤의 원래 간격 복원");
+        }
+    }
+
+    private static void BeforeSetextHeading()
+    {
+        foreach (string heading in new[] { "가나다\n---", "첫째\n**둘째**\n===" })
+        foreach (string clip in new[]
+        {
+            "| A |\n|---|\n| 1 |", "- 항목", "1. 항목", "- [x] 항목", "> 인용", "- 부모\n  - 자식", "> - 항목"
+        })
+        {
+            string source = $"---\n{heading}\n본문";
+            var edit = new Editor(Markdown.ReadFile(source));
+            edit.Paste(clip);
+            Check(edit, $"---\n\n{clip}\n\n{heading}\n본문");
+            edit.Undo();
+            Eq(Markdown.Write(edit.Doc), source, "붙여넣기 취소 시 구분선과 밑줄 제목 사이의 원래 개행 복원");
+        }
+
+        const string prefix = "앞 문단\r\n\r\n***\r\n";
+        const string title = "제목\r\n===";
+        var middle = new Editor(Markdown.ReadFile(prefix + title));
+        middle.Move(middle.Doc.Start(1));
+        middle.Paste("> 인용");
+        Check(middle, prefix + "\r\n> 인용\r\n\r\n" + title);
+
+        foreach (string clip in new[] { "# 앞 제목", "~~~\n코드\n~~~", "> # 인용 제목" })
+        {
+            var edit = new Editor(Markdown.ReadFile("***\n제목\n---"));
+            edit.Paste(clip);
+            Check(edit, $"***\n\n{clip}\n제목\n---");
         }
     }
 

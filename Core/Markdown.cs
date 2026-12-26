@@ -1077,6 +1077,8 @@ public static partial class Markdown
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
         if (left.Leaf == Kind.Body && right is { IndentedCode: true, Source: not null } &&
             right.Path.Shared() == right.Path.Length) return true;
+        // 원문을 유지한 밑줄 제목은 첫 줄이 일반 문단처럼 시작한다. 편집한 제목은 # 기호로 저장한다.
+        bool setext = right.Leaf is Kind.H1 or Kind.H2 && right.Source.AsSpan().ContainsAny('\r', '\n');
         if (left.Cell != null && right.Cell is { Header: false }) return false;
         if (left.Cell != null && right.Cell is { First: true }) return true;
         if (left.Cell != null || right.Cell != null)
@@ -1089,8 +1091,8 @@ public static partial class Markdown
                 int shared = right.Path.Shared();
                 return right.Path.Length == shared + 1 && left.Path.Length > shared && OuterGapStart(left, shared) == 0;
             }
-            // 원문이 있는 표를 붙여넣어도 같은 목록·인용 안의 다음 문단이 표 행으로 읽히면 빈 줄이 필요하다.
-            return right.Leaf == Kind.Body && left.Path.Length == right.Path.Length + 1 &&
+            // 표와 같은 위치에서 시작하는 문단이나 밑줄 제목이 마지막 행에 붙지 않게 한다.
+            return (right.Leaf == Kind.Body || setext) && left.Path.Length == right.Path.Length + 1 &&
                 right.Path.Shared() == right.Path.Length &&
                 TableBodyFields(FirstLine(right.Source)) != null;
         }
@@ -1099,11 +1101,12 @@ public static partial class Markdown
             (left.Source == null || right.Source == null) &&
             (left.Source != null ? IsImageLine(left.Source) :
                 left.Content.Styles[0] is { Image.Width: not null, Link: null, Marks: Mark.Plain })) return true;
-        // 같은 항목 안에서 빈 줄을 지우면 앞 문단까지 제목이 되거나 구분선이 밑줄로 바뀐다.
-        if (left.Leaf == Kind.Body && left.Path.Length == right.Path.Length && right.Path.Shared() == left.Path.Length)
+        // 글머리나 인용 기호 없이 시작하는 제목은 앞 문단뿐 아니라 하위 목록·인용의 끝에도 이어질 수 있다.
+        if (left.Leaf == Kind.Body && right.Path.Shared() == right.Path.Length)
         {
-            if (right.Leaf == Kind.Rule && SetextUnderline.IsMatch(right.Source ?? "---")) return true;
-            if (right.Leaf is Kind.H1 or Kind.H2 && right.Source.AsSpan().ContainsAny('\r', '\n')) return true;
+            bool sameLevel = left.Path.Length == right.Path.Length;
+            if (setext && (sameLevel || HasItemContent(left))) return true;
+            if (sameLevel && right.Leaf == Kind.Rule && SetextUnderline.IsMatch(right.Source ?? "---")) return true;
         }
         if (NeedsListGap(left, right))
             return !right.OriginalTightStart || left.Source == null || right.Source == null ||
