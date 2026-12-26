@@ -61,7 +61,69 @@ static class GitHubLayout
             Eq(Red(2, -3) < 0.5f && Red(5, 2) < 0.5f && Red(2, 2) > 0.95f, true, "펼쳐진 상태를 표시하는 아래쪽 삼각형");
             Eq(Red(300, 0) > 0.99f && Red(7, 20) > 0.99f, true, "접기 제목 배경과 본문 사이 여백을 흰색으로 유지");
         }
+        DetailsGuide(window, open);
         window.Resize(original);
+    }
+
+    private static void DetailsGuide(MainWindow window, Action<string> open)
+    {
+        var view = window.Surface;
+        Rect Box(int i) => view.GetBlockBounds(i);
+        void MoveTo(int i) => view.Editor.Move(view.Editor.Doc.Start(i));
+        void Hover(int i) => window.MouseMove(ToWindow(view, Box(i).Center));
+        bool Mark(Bitmap frame, float y, bool foot = false)
+        {
+            var p = ToWindow(view, new Point(Box(0).Left - (foot ? 8 : 13), y));
+            float scale = (float)window.Native.RenderScale;
+            return frame.GetPixel((int)(p.X * scale), (int)(p.Y * scale)).R < 0.8f;
+        }
+
+        const string outer = "앞 문단\n\n<details>\n<summary>바깥 제목</summary>\n\n" + Details.Example +
+            "\n\n| 종류 |\n| --- |\n| 문서 |\n\n</details>\n\n뒤 문단";
+        open(outer);
+        view.Focus();
+        Hover(3);
+        var before = (Box(2), Box(5), Box(7), Box(8));
+        float innerEnd = MathF.Round(Box(5).Bottom + 6);
+        float outerEnd = MathF.Round(Box(7).Bottom + 6);
+        using (var frame = window.Capture())
+            Eq(Mark(frame, Box(3).Center.Y), false, "접기 본문에 마우스만 올리면 범위선 숨김");
+        MoveTo(5);
+        using (var frame = window.Capture())
+        {
+            Eq(Mark(frame, Box(3).Center.Y) && Mark(frame, innerEnd, true), true, "안쪽 목록 편집 시 마지막 항목 아래에서 범위선 꺾기");
+            Eq(Mark(frame, Box(1).Center.Y) || Mark(frame, Box(6).Center.Y), false, "안쪽 범위선은 바깥 제목과 표까지 이어지지 않음");
+        }
+        Hover(1);
+        using (var frame = window.Capture())
+            Eq(Mark(frame, Box(7).Center.Y) && Mark(frame, outerEnd, true) && !Mark(frame, innerEnd, true),
+                true, "바깥 제목을 가리키면 표가 끝나는 곳까지 표시");
+        Hover(0);
+        using (var frame = window.Capture())
+            Eq(Mark(frame, innerEnd, true), true, "마우스가 제목을 떠나면 캐럿의 범위로 복귀");
+        MoveTo(7);
+        using (var frame = window.Capture())
+            Eq(Mark(frame, outerEnd, true) && !Mark(frame, Box(8).Center.Y), true, "표 안에 캐럿이 있어도 다음 문단 전에서 범위선 종료");
+        MoveTo(8);
+        using (var frame = window.Capture())
+            Eq(Mark(frame, Box(3).Center.Y), false, "다음 문단에서 범위선 숨김");
+        Eq((Box(2), Box(5), Box(7), Box(8)), before, "범위선 표시 전후 제목과 본문 배치 유지");
+        Eq((window.Model.Dirty, Markdown.Write(view.Editor.Doc)), (false, outer), "범위선 표시 전후 원문 유지");
+
+        open(outer.Replace("문서 |", new string('m', 160) + " |"));
+        Hover(0);
+        MoveTo(7);
+        using (var frame = window.Capture())
+            Eq(view.TableThumb(6) is { } bar && Mark(frame, bar.Center.Y) && !Mark(frame, Box(8).Center.Y),
+                true, "넓은 표로 끝나면 가로 스크롤 막대까지 범위에 포함");
+
+        open("앞 문단\n\n" + Details.Example.Replace("문서별 설정", new string('가', 3000)));
+        int last = view.Editor.Doc.Blocks.Count - 1;
+        MoveTo(last);
+        Hover(last);
+        using (var frame = window.Capture())
+            Eq(Box(1).Bottom < 0 && Mark(frame, 10) && Mark(frame, MathF.Round(Box(last).Bottom + 6), true),
+                true, "제목이 화면 위로 넘어가도 문서 끝까지 범위선 표시");
     }
 
     internal static void Bullets(MainWindow window, Action<string> open, Action<PhysicalKey, KeyModifiers> key)

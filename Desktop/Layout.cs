@@ -166,7 +166,7 @@ public sealed partial class EditorSurface
     private (float Left, float Width) ContainerBounds(int index, float x, float width)
     {
         var block = Editor.Doc.Blocks[index];
-        float end = x + width;
+        float pageLeft = x, end = x + width;
         int item = 0;
         for (int d = 0; d < block.Path.Length; d++)
         {
@@ -188,7 +188,7 @@ public sealed partial class EditorSurface
         }
         if (block.Kind == Kind.Summary)
         {
-            summaries.Add(index);
+            summaries.Add((index, Editor.Doc.ContainerEnd(index, block.Path.Length - 1), pageLeft));
             x += SummaryMarkerWidth;
         }
         return (x, Math.Max(40, end - x));
