@@ -377,8 +377,13 @@ public sealed partial class EditorSurface
         if (index == 0) return 0;
         if (Editor.ListGapBefore(index) == ListGap.Tight)
             return block.Path.FirstOrDefault(step => step.IsStart).Kind == ContainerKind.Item ? 4 : 0;
-        if (block.Kind == Kind.Rule || rows[^1].Block.Kind == Kind.Rule) return 12;
-        return IsHeading(block) && !block.Path.Any(step => step.IsStart) ? 24 : 16;
+        var previous = rows[^1].Block;
+        if (block.Kind == Kind.Rule || previous.Kind == Kind.Rule) return 12;
+        if (IsHeading(block) && !block.Path.Any(step => step.IsStart)) return 24;
+        // 접기 제목에는 아래 여백이 없다. 빈 접기 다음의 바깥 블록에는 기존 간격을 둔다.
+        if (previous.Kind == Kind.Summary && block.Path.Length >= previous.Path.Length &&
+            !block.Path[previous.Path.Length - 1].IsStart) return 0;
+        return 16;
     }
 
     // 다음 화면을 그리기 전에도 IME와 키보드 입력 처리에 최신 줄 배치가 필요하다.

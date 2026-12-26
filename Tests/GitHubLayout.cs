@@ -48,7 +48,7 @@ static class GitHubLayout
         open("앞 문단\n\n" + Details.Example + "\n\n뒤 문단");
         CheckLineHeight(1, "접기 제목");
         Near(Box(1).Left - Box(0).Left, 16, "접기 제목에만 펼침 표시 자리 확보");
-        Near(Box(2).Top - Box(1).Bottom, 16, "접기 제목과 첫 문단 간격");
+        Near(Box(2).Top - Box(1).Bottom, 0, "접기 제목 바로 아래에 첫 문단 배치");
         Near(Box(2).Left, Box(0).Left, "접기 안팎의 본문 왼쪽 정렬");
         Near(Box(3).Left - Box(0).Left, 32, "접기 안에서도 글머리 들여쓰기만 적용");
         Eq(EditorSurface.StyleFor(view.Editor.Doc.Blocks[1], default).FontWeight,
@@ -59,8 +59,26 @@ static class GitHubLayout
             float scale = (float)window.Native.RenderScale;
             float Red(float x, float y) => frame.GetPixel((int)((origin.X + x) * scale), (int)((origin.Y + y) * scale)).R;
             Eq(Red(2, -3) < 0.5f && Red(5, 2) < 0.5f && Red(2, 2) > 0.95f, true, "펼쳐진 상태를 표시하는 아래쪽 삼각형");
-            Eq(Red(300, 0) > 0.99f && Red(7, 20) > 0.99f, true, "접기 제목 배경과 본문 사이 여백을 흰색으로 유지");
+            Eq(Red(300, 0) > 0.99f && Red(7, Box(3).Center.Y - Box(1).Center.Y) > 0.99f, true,
+                "접기 제목 배경과 글머리표 왼쪽 여백을 흰색으로 유지");
         }
+
+        const string summary = "<details>\n<summary>더보기</summary>\n\n";
+        open(summary + "하나\n\n둘\n\n</details>\n\n하나\n\n둘");
+        Near(Box(1).Top - Box(0).Bottom, 0, "접기 제목 뒤 원문의 빈 줄은 화면 여백으로 처리하지 않음");
+        Near(Box(2).Top - Box(1).Bottom, 16, "접기 안쪽 문단 간격");
+        Near(Box(3).Top - Box(2).Bottom, 16, "접기에서 바깥 문단으로 이어지는 간격");
+        Near(Box(4).Top - Box(3).Bottom, 16, "접기 바깥 문단 간격");
+
+        open(summary + "- 항목\n\n</details>");
+        Near(Box(1).Top - Box(0).Bottom, 0, "접기 제목 다음 목록");
+        open(summary + "| 열 |\n| --- |\n| 값 |\n\n</details>");
+        Near(Box(1).Top - Box(0).Bottom, 0.5f, "접기 제목 다음 표는 테두리 두께의 절반만 포함");
+        open(summary + "## 소제목\n\n</details>");
+        Near(Box(1).Top - Box(0).Bottom, 24, "접기 제목 다음 헤딩의 위쪽 여백 유지");
+        open(summary + "</details>\n\n바깥 문단");
+        Near(Box(1).Top - Box(0).Bottom, 16, "빈 접기 다음 바깥 문단 간격 유지");
+
         DetailsGuide(window, open);
         window.Resize(original);
     }
@@ -83,6 +101,7 @@ static class GitHubLayout
         open(outer);
         view.Focus();
         Hover(3);
+        Near(Box(2).Top - Box(1).Bottom, 0, "접기 제목 직후 시작하는 중첩 접기");
         var before = (Box(2), Box(5), Box(7), Box(8));
         float innerEnd = MathF.Round(Box(5).Bottom + 6);
         float outerEnd = MathF.Round(Box(7).Bottom + 6);
