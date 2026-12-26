@@ -195,7 +195,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public void ApplyMermaid(string source)
     {
-        if (SourceMode) return;
+        if (SourceMode || Current.Kind == Kind.Summary) return;
         source = CleanInput(source).ReplaceLineEndings("\n");
         var block = Current;
         if (block.IsMermaid)
@@ -238,7 +238,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public void InsertImages(IReadOnlyList<DocumentImage> images)
     {
-        if (SourceMode || images.Count == 0 || Composition != null) return;
+        if (SourceMode || images.Count == 0 || Composition != null || Current.Kind == Kind.Summary) return;
         Paste(new Document([.. images.Select(image => new Block(Kind.Body, image.AsRich(), ParagraphGap))], Doc.NewLine));
     }
 
@@ -437,7 +437,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return new(doc.Change(i, j - i + 1, blank), from, from);
         }
         if (i < j && !first.IsMermaid && !last.IsMermaid &&
-            (first.Kind is Kind.Code or Kind.Definition || last.Kind is Kind.Code or Kind.Definition))
+            (first.Kind is Kind.Code or Kind.Definition or Kind.Summary ||
+                last.Kind is Kind.Code or Kind.Definition or Kind.Summary))
         {
             // 일반 입력도 IME의 선택 교체와 같이 삭제 후 남은 블록에 입력한다.
             // 중간 문서는 화면이나 실행 취소 기록에 따로 노출하지 않는다.
@@ -487,7 +488,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
             first = first.As(Kind.Body);
         }
-        var ink = text.Length == 0 || lineBreak || first.Kind is Kind.Code or Kind.Definition ? default : Style;
+        var ink = text.Length == 0 || lineBreak || first.Kind is Kind.Code or Kind.Definition or Kind.Summary ? default : Style;
         if (i < j && a == first.Length && ink.Target?.Reference != null) ink = default;
         string[] lines = lineBreak || first.Kind == Kind.Code ? [text] : text.Split('\n');
         for (int k = 0; k < lines.Length; k++)
@@ -664,6 +665,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     public void Paste(string text)
     {
         if (SourceMode) { Insert(text, false); return; }
+        if (Current.Kind == Kind.Summary && Doc.Locate(Start).Index == Doc.Locate(End).Index)
+        {
+            Insert(text.ReplaceLineEndings(" "), false);
+            return;
+        }
         // 탭과 공백만 있으면 파서가 빈 줄로 건너뛰므로 그대로 입력한다.
         if (!text.AsSpan().ContainsAnyExcept(' ', '\t') ||
             Doc.Blocks[Doc.Locate(Start).Index] is { Kind: Kind.Code, IsMermaid: false })
@@ -706,6 +712,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     private void Paste(Document paste, bool focusTable, string? newLine = null)
     {
+        if (Current.Kind == Kind.Summary && Doc.Locate(Start).Index == Doc.Locate(End).Index)
+        {
+            Insert(paste.PlainText.ReplaceLineEndings(" "), false);
+            return;
+        }
         if (SourceMode || Current.Leaf == Kind.Definition && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
             paste.Blocks is [{ Leaf: Kind.Body, Content.HasImages: false }])
         {
@@ -948,7 +959,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         var (i, at) = Doc.Locate(Caret);
         var row = Doc.Blocks[i];
-        if (row.Kind is Kind.Code or Kind.Definition || at == 0) return;
+        if (row.Kind is Kind.Code or Kind.Definition or Kind.Summary || at == 0) return;
         var value = row.Content;
         // 코드로 서식이 지정된 문자는 블록과 인라인 단축키에 쓰지 않는다.
         if (value.Styles[at - 1].Has(Mark.Code)) return;
@@ -1044,7 +1055,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     }
 
     public bool CanFormatInline => !SourceMode &&
-        (HasSelection ? FormattableRanges().Any() : Current.Kind is not (Kind.Code or Kind.Definition));
+        (HasSelection ? FormattableRanges().Any() : Current.Kind is not (Kind.Code or Kind.Definition or Kind.Summary));
 
     // 체크박스가 시작하는 문단에는 블록 서식을 저장할 수 없다. 같은 항목의 후속 문단은 허용한다.
     public bool CanFormatBlock
@@ -1052,15 +1063,15 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         get
         {
             if (SourceMode) return false;
-            if (!HasSelection) return Current.Kind != Kind.Task;
+            if (!HasSelection) return Current.Kind is not (Kind.Task or Kind.Summary);
             int first = Doc.Locate(Start).Index, last = Doc.Locate(End - 1).Index;
             for (int i = first; i <= last; i++)
-                if (Doc.Blocks[i].Kind == Kind.Task) return false;
+                if (Doc.Blocks[i].Kind is Kind.Task or Kind.Summary) return false;
             return true;
         }
     }
 
-    public bool CanEditLink => !SourceMode && Current.Kind is not (Kind.Code or Kind.Rule or Kind.Definition) &&
+    public bool CanEditLink => !SourceMode && Current.Kind is not (Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary) &&
         !Doc.Text.AsSpan(Start, End - Start).Contains('\n');
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
@@ -1111,7 +1122,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             var block = Doc.Blocks[i];
             int from = Math.Max(0, Start - start), to = Math.Min(block.Length, End - start);
-            if (from < to && block.Kind is not (Kind.Code or Kind.Definition))
+            if (from < to && block.Kind is not (Kind.Code or Kind.Definition or Kind.Summary))
             {
                 while (from < to && block.Content.Styles[from].Image != null) from++;
                 if (from < to) yield return (i, from, to);
@@ -1240,7 +1251,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (kind is >= Kind.H1 and <= Kind.H6 or Kind.Code or Kind.Rule && !CanFormatBlock) return;
         int first = Doc.Locate(Start).Index, last = Doc.Locate(Math.Max(Start, End - 1)).Index;
         var selected = Doc.Blocks.GetRange(first, last - first + 1);
-        if (kind is Kind.Cell or Kind.Definition) return;
+        if (kind is Kind.Cell or Kind.Definition or Kind.Summary || selected.Any(b => b.Kind == Kind.Summary)) return;
         if (kind == Kind.Body && selected.All(b => b.Kind == Kind.Quote ||
             b is { Leaf: Kind.Definition, Quoted: true, IsList: false })) { ToggleQuote(); return; }
         bool Keep(Block block) => block.Cell != null || block.Kind == kind || block.Leaf == Kind.Definition ||
@@ -1379,6 +1390,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         if (SourceMode) { Insert(Doc.NewLine, false); return; }
         var row = Current;
+        if (EnterDetails(after, lineBreak)) return;
+        if (lineBreak && Doc.Blocks[Doc.Locate(Start).Index].Kind == Kind.Summary) lineBreak = false;
         if (row.Cell != null && (after || !lineBreak))
         {
             EnterCell(after);
@@ -1416,14 +1429,16 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             int tail = row.IsList ? Doc.SubtreeEnd(Row) - 1 : Row;
             var last = Doc.Blocks[tail];
             int pos = Doc.Start(tail) + last.Length + 1;
+            // 코드나 목록을 끝내도 그 블록을 담고 있던 접기 영역에서 계속 쓴다.
+            int level = row.Path.LastIndexOfKind(ContainerKind.Details);
             Apply(new(Doc.Change(tail, 1, last with { Eol = ParagraphGap },
-                new Block(Kind.Body, Rich.Plain(""), last.Eol)), pos, pos));
+                new Block(Kind.Body, Rich.Plain(""), last.Eol) { Path = row.Path[..(level + 1)].Continued() }), pos, pos));
             return;
         }
         if (!HasSelection && row.IsList && row.Leaf == Kind.Body) { SplitListItem(); return; }
         var next = Replace("\n");
         // 블록의 시작이나 끝에서 나누면 내용이 그대로인 쪽의 원문을 보존한다.
-        if (!HasSelection && row.Kind != Kind.Code)
+        if (!HasSelection && row.Kind is not (Kind.Code or Kind.Summary))
         {
             var (i, at) = Doc.Locate(Caret);
             if (at == row.Length)
@@ -1485,6 +1500,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         if (HasSelection) { Insert(""); return; }
+        if (current.Kind == Kind.Summary && backward && offset == 0)
+        {
+            UnwrapDetails();
+            return;
+        }
         if (current.Cell != null && (backward ? offset == 0 : offset == current.Length)) return;
         if (backward && offset == 0 && row > 0 && Doc.Blocks[row - 1].IsMermaid ||
             !backward && offset == current.Length && row + 1 < Doc.Blocks.Count && Doc.Blocks[row + 1].IsMermaid)

@@ -478,7 +478,8 @@ public static partial class Markdown
                 else
                 {
                     Kind kind = m.Groups["title"].Success ? Kind.H1 + m.Groups["title"].Length - 1 : Kind.Body;
-                    while (kind == Kind.Body && i + 1 < lines.Length && !lines[i + 1].Blank)
+                    bool closingDetails = DetailsEnd(head);
+                    while (kind == Kind.Body && !closingDetails && i + 1 < lines.Length && !lines[i + 1].Blank)
                     {
                         int next = i + 1;
                         // 같은 항목·인용 안의 밑줄만 앞 문단을 제목으로 바꾼다. 구분선보다 먼저 판정한다.
@@ -527,6 +528,7 @@ public static partial class Markdown
         if (first < lines.Length) ReadRange(first, lines.Length, []);
         if (blocks.Count == 0) blocks.Add(new(Kind.Body, Rich.Plain(""), "", ""));
         else KeepGap(blocks.Count, lines.Length);
+        if (!collect && source.Contains("<details", StringComparison.OrdinalIgnoreCase)) ReadDetails(blocks, images);
         return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble));
     }
 
@@ -969,6 +971,8 @@ public static partial class Markdown
                 WriteTableRow(row, doc, ref i);
                 value = row.ToString();
             }
+            else if (block.Details is { } details)
+                value = details.Opening ?? (details.Open ? "<details open>" : "<details>");
             else if (block.IsList && block.Leaf == Kind.Body && block.Length == 0 && i + 1 < doc.Blocks.Count &&
                 doc.Blocks[i + 1].Path.Shared() == block.Path.Length && doc.Blocks[i + 1].Path.Length == block.Path.Length &&
                 (block.Kind != Kind.Task || doc.Blocks[i + 1].Leaf == Kind.Body))
@@ -989,7 +993,14 @@ public static partial class Markdown
             if (!last && block.Source != null && block.UnclosedFence is { } fence)
                 value += doc.NewLine + fence;
             WriteMargins(output, block, value, widths, doc, i, replacements);
+            if (block.Details is { } info)
+            {
+                string? afterOpening = block.OriginalPrefix == Prefixes(block).First ? info.AfterOpening : null;
+                output.Append(afterOpening ?? doc.NewLine + Prefixes(block, block.Path.Length, widths).Following);
+                output.Append(block.Source ?? SummaryHtml(block.Text));
+            }
             var left = block.Cell == null ? block : doc.Blocks[i];
+            CloseDetails(output, doc, i, last ? 0 : doc.Blocks[i + 1].Path.Shared(), widths);
             previous = left;
             if (last) { output.Append(left.Eol); continue; }
             var right = doc.Blocks[i + 1];
@@ -1078,6 +1089,9 @@ public static partial class Markdown
     // 여러 줄에 걸친 서식이 있어도 블록의 시작은 첫 줄에서 판정한다.
     internal static bool NeedsParagraphGap(Block left, Block right)
     {
+        if (left.Kind == Kind.Summary && right.Path.Shared() >= left.Path.Length) return true;
+        if (left.Path.LastIndexOfKind(ContainerKind.Details) >= right.Path.Shared())
+            return left.Source == null || right.Source == null;
         // 앞 인용의 빈 줄이 이미 문단을 끝냈으면 바깥 목록을 넓힐 필요가 없다.
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
         // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.

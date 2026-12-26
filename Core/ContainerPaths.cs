@@ -2,7 +2,10 @@ using System.Collections.Immutable;
 
 namespace Oonmo;
 
-public enum ContainerKind { Quote, List, Item, Table }
+public enum ContainerKind { Quote, List, Item, Table, Details }
+
+// 화면에서는 항상 펼친다. Open은 파일을 읽는 쪽의 초기 상태만 지정한다.
+public sealed record DetailsInfo(bool Open, string? Opening = null, string? AfterOpening = null, string? Closing = null);
 
 public sealed record ListInfo(char Marker, int First = 1)
 {
@@ -14,16 +17,18 @@ public sealed record ListInfo(char Marker, int First = 1)
 
 // 시작 단계만 속성을 갖는다. Done이 null인 항목은 체크박스가 없다.
 public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
-    ListInfo? List = null, bool? Done = null, ImmutableArray<ColumnAlignment>? Columns = null)
+    ListInfo? List = null, bool? Done = null, ImmutableArray<ColumnAlignment>? Columns = null,
+    DetailsInfo? Details = null)
 {
     public static PathStep Quote => new(ContainerKind.Quote, true);
     public static PathStep ListStart(ListInfo info) => new(ContainerKind.List, true, List: info);
     public static PathStep Item(bool? done = null) => new(ContainerKind.Item, true, Done: done);
     public static PathStep Table(ImmutableArray<ColumnAlignment> columns) => new(ContainerKind.Table, true, Columns: columns);
+    public static PathStep DetailsStart(DetailsInfo info) => new(ContainerKind.Details, true, Details: info);
     public PathStep Continue() => new(Kind);
 
     public bool Equals(PathStep other) =>
-        Kind == other.Kind && IsStart == other.IsStart && List == other.List && Done == other.Done &&
+        Kind == other.Kind && IsStart == other.IsStart && List == other.List && Done == other.Done && Details == other.Details &&
         (Columns is { } cols ? other.Columns is { } right && cols.AsSpan().SequenceEqual(right.AsSpan())
             : other.Columns == null);
 
@@ -34,6 +39,7 @@ public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
         hash.Add(IsStart);
         hash.Add(List);
         hash.Add(Done);
+        hash.Add(Details);
         if (Columns is { } columns) foreach (var column in columns) hash.Add(column);
         return hash.ToHashCode();
     }
@@ -45,6 +51,7 @@ public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
         if (!Enum.IsDefined(Kind) || (List != null) != (IsStart && Kind == ContainerKind.List) ||
             List is { Marker: not ('-' or '+' or '*' or '.' or ')') } or { First: < 0 } ||
             Done != null && !(IsStart && Kind == ContainerKind.Item) ||
+            (Details != null) != (IsStart && Kind == ContainerKind.Details) ||
             (Columns != null) != (IsStart && Kind == ContainerKind.Table) ||
             Columns is { } cols && (cols.IsDefaultOrEmpty || cols.Any(c => !Enum.IsDefined(c))))
             throw new InvalidDataException("컨테이너 시작 속성이 올바르지 않습니다.");
@@ -78,6 +85,18 @@ internal static class ContainerPaths
             var b = result[i];
             if (!Enum.IsDefined(b.Leaf) || b.Leaf is Kind.Bullet or Kind.Number or Kind.Task or Kind.Quote)
                 throw new InvalidDataException("내용 블록 종류가 잘못되었습니다.");
+            if (b.Path.IsDefault) throw new InvalidDataException("경로가 없습니다.");
+            // 제목이 잘린 선택을 복사하거나 삭제하면 남은 본문이 제목 역할을 이어받지 않는다.
+            // 안쪽부터 벗겨야 중첩된 접기에서 살아남은 목록과 표의 단계가 유지된다.
+            for (int d = b.Path.Length - 1; d >= 0; d--)
+            {
+                if (b.Path[d].Details == null || b.Leaf == Kind.Summary && d == b.Path.Length - 1) continue;
+                for (int j = i; j < result.Count && (j == i || result[j].Path.Shared() > d); j++)
+                    result[j] = result[j] with { Path = result[j].Path.RemoveAt(d) };
+                b = result[i];
+            }
+            if (b.Leaf == Kind.Summary && b.Details == null)
+                throw new InvalidDataException("접기 블록은 제목으로 시작해야 합니다.");
             // 첫 문단이 사라지면 자식이 체크박스를 이어받을 수 있다. 같은 줄에는 본문만
             // 올 수 있으므로 표·인용 등의 앞에 빈 작업 문단을 두고 자식은 그 항목을 잇는다.
             for (int d = 1; !b.Path.IsDefault && d < b.Path.Length; d++)

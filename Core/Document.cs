@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Oonmo;
 
-public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition }
+public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition, Summary }
 [Flags] public enum Mark { Plain = 0, Bold = 1, Italic = 2, Strike = 4, Code = 8, Superscript = 16, Subscript = 32 }
 
 // 글자 서식이 같아도 바로 이웃한 두 키는 따로 그린다. 한 키 안의 글자만 같은 인스턴스를 쓴다.
@@ -165,6 +165,7 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     public bool InList => ItemLevel >= 0;
     public bool Quoted => Path.Any(s => s.Kind == ContainerKind.Quote);
     public bool IsList => Path is [.., { Kind: ContainerKind.Item, IsStart: true }];
+    public DetailsInfo? Details => Path.IsEmpty ? null : Path[^1].Details;
     internal bool StartsItem => Path.Any(s => s is { Kind: ContainerKind.Item, IsStart: true });
     public int Depth => Math.Max(0, Path.Count(s => s.Kind == ContainerKind.Item) - 1);
     public ItemMarker? Marker => Markers.IsEmpty ? null : Markers[^1];
@@ -190,7 +191,8 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     public bool IsMermaid => Kind == Kind.Code && Language.Equals("mermaid", StringComparison.OrdinalIgnoreCase);
     public Block Edit(Rich value)
     {
-        value = value.UpdateAutoLinks();
+        // 여러 블록에 걸친 붙여넣기나 표와 함께 선택한 영역을 교체해도 제목은 한 줄 평문이다.
+        value = Leaf == Kind.Summary ? Rich.Plain(value.Text.ReplaceLineEndings(" ")) : value.UpdateAutoLinks();
         var next = this with { Content = value, Source = null };
         if (Lines.IsEmpty) return next;
         int delta = value.Length - Length;
@@ -244,6 +246,7 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     {
         var path = Path;
         if (Leaf == Kind.Cell) path = path[..^1];
+        if (Leaf == Kind.Summary) path = path[..^1];
         if (kind is Kind.Bullet or Kind.Number or Kind.Task)
         {
             if (IsList) path = path[..^2];

@@ -37,6 +37,7 @@ ParagraphBoundaries.Run();
 NumberedLists.Run();
 NestedLists.Run();
 ListSpacing.Run();
+Details.Model();
 Search.Model();
 BlockPaste.Run();
 Links.Model();

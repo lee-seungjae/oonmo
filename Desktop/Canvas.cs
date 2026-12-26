@@ -68,6 +68,7 @@ public sealed partial class EditorSurface
             using (Clip(viewport))
             {
                 DrawFront();
+                DrawDetails();
                 foreach (var (start, end, panel) in quotes)
                 {
                     float top = rows[start].OuterTop;

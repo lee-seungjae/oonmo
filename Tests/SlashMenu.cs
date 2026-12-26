@@ -97,6 +97,55 @@ internal static class SlashMenuTests
         model.Undo();
         Eq((editor.Doc.Text, editor.CanUndo), ("", false), "크기 선택을 포함한 표 삽입을 한 번에 취소");
 
+        editor = Open("**기존 본문**");
+        w.TextInput("/");
+        w.Ime.Compose("접", 1);
+        w.Ime.CommitComposition("접기");
+        Eq(w.Visible("SlashDetails"), true, "한글로 접기 블록 검색");
+        Key(PhysicalKey.Enter);
+        Eq((editor.Current.Kind, editor.Caret, editor.Doc.Blocks[1].Text), (Kind.Summary, 0, "기존 본문"),
+            "빈 접기 제목을 만들고 기존 문단과 서식을 안에 배치");
+        model.Undo();
+        Eq((editor.CanUndo, model.Dirty, Markdown.Write(editor.Doc)), (false, false, "**기존 본문**"), "접기 명령을 한 번에 취소");
+        model.Redo();
+        w.Ime.Compose("ㅎ", 1);
+        w.Ime.CommitComposition("한");
+        w.TextInput("1");
+        Key(PhysicalKey.Enter);
+        Eq((editor.Row, Markdown.Write(editor.Doc)), (1, "<details>\n<summary>한1</summary>\n\n**기존 본문**\n\n</details>"),
+            "접기 제목에 한글과 숫자를 입력하고 본문으로 이동");
+
+        editor = Open(Details.Example);
+        void Press(Point local)
+        {
+            var point = ToWindow(w.Surface, local);
+            w.MouseMove(point);
+            w.MouseDown(point);
+            w.MouseUp(point);
+        }
+        var title = w.Surface.GetBlockBounds(0);
+        var firstBody = w.Surface.GetBlockBounds(1);
+        Eq(firstBody.Top > title.Bottom && firstBody.Left > title.Left, true, "기본 접힘 문서도 본문을 펼쳐 제목 아래에 배치");
+        Press(new Point(title.Right - 65, title.Center.Y));
+        Eq((model.Dirty, editor.Doc.Blocks[0].Details?.Open, w.Surface.GetBlockBounds(1)), (true, (bool?)true, firstBody),
+            "제목 옆 기본 펼침 설정은 파일만 변경하고 화면의 본문 배치를 유지");
+        Eq(Markdown.Write(editor.Doc), Details.Example.Replace("<details>", "<details open>"), "기본 펼침 속성만 변경");
+        model.Undo();
+        Eq(model.Dirty, false, "기본 펼침 변경 취소");
+        Press(new Point(title.X + 120, title.Center.Y));
+        Eq(editor.Row, 0, "제목 클릭으로 캐럿 이동");
+        w.TextInput("!");
+        Eq(Markdown.Read(Markdown.Write(editor.Doc)).Blocks[0].Text.Contains('!'), true, "클릭한 제목에 직접 입력");
+        var originalSize = w.Native.ClientSize;
+        w.Native.SetClientSize(new(640, 480));
+        editor = Open(Details.Example.Replace("자주 묻는 질문", string.Concat(Enumerable.Repeat("긴 접기 제목 ", 12))));
+        title = w.Surface.GetBlockBounds(0);
+        Eq(title.Height > 60, true, "좁은 창에서 긴 제목을 여러 줄로 배치");
+        var label = w.Surface.GetTextBounds(0, 1);
+        Press(new Point(title.Right - 65, label.Center.Y));
+        Eq(editor.Doc.Blocks[0].Details?.Open, (bool?)true, "자동 줄바꿈 뒤에도 설정은 제목 첫 줄에 유지");
+        w.Native.SetClientSize(originalSize);
+
         editor = Open("문단");
         w.TextInput("/heading");
         Key(PhysicalKey.ArrowDown);

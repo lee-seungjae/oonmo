@@ -69,7 +69,8 @@ public sealed partial class EditorSurface
             Figure.Error != null ? Layout.Height + 50 : Figure.Ratio > 0 ? MathF.Ceiling(Width * Figure.Ratio) : 62;
         public float Bottom => CellHeight == 0 ? Y + Height : CellBox.Bottom;
         public float MarkerY => Entry.Images.Length == 0 ? Y + Layout.GetLine(0).Height / 2 : Y + Layout.GetLine(0).Baseline - 6;
-        public float PanelInset => Block.Kind == Kind.Code && Figure == null ? CodePadding : 0;
+        public float PanelInset => Block.Kind == Kind.Summary ? SummaryPadding :
+            Block.Kind == Kind.Code && Figure == null ? CodePadding : 0;
         public float RuleInset => Block.Kind is Kind.H1 or Kind.H2 ? SizeFor(Block) * 0.3f + 1 : 0;
         public float OuterTop => CellHeight == 0 ? Y - PanelInset : CellBox.Top;
         public float OuterBottom => Bottom + PanelInset + RuleInset;
@@ -171,6 +172,11 @@ public sealed partial class EditorSurface
         for (int d = 0; d < block.Path.Length; d++)
         {
             var step = block.Path[d];
+            if (step.Kind == ContainerKind.Details)
+            {
+                if (step.IsStart) sections.Add((index, Editor.Doc.ContainerEnd(index, d)));
+                else x += 20;
+            }
             if (step.Kind == ContainerKind.Quote)
             {
                 if (step.IsStart)
@@ -258,7 +264,7 @@ public sealed partial class EditorSurface
             BaselineShift = ink.Has(Mark.Superscript) ? fontSize * 0.5f : ink.Has(Mark.Subscript) ? -fontSize * 0.25f : 0,
             LineHeight = inline ? LineHeight.Multiple(IsHeading(b) ? 1.25f : 1.5f) : null,
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
-            FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
+            FontWeight = IsHeading(b) || b.Kind == Kind.Summary || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
             Color = ink.Link != null ? LinkInk : b.Quoted || b.Kind is Kind.H6 or Kind.Definition ? MutedInk : BodyInk,
             Decoration = ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough :
                 ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None
@@ -328,7 +334,7 @@ public sealed partial class EditorSurface
             if (figures[block].Error != null)
                 builder.AddText(block.Length > 50000 ? block.Text[..1000] + "…" : block.Text);
         }
-        else if (block.Kind is Kind.Code or Kind.Definition) builder.AddText(block.Text);
+        else if (block.Kind is Kind.Code or Kind.Definition or Kind.Summary) builder.AddText(block.Text);
         else foreach (var (start, end, ink, escape) in DisplayRuns())
         {
             bool inline = ink.IsKeycap || ink.Has(Mark.Code);
@@ -397,6 +403,7 @@ public sealed partial class EditorSurface
         BeginTables();
         rows.Clear();
         quotes.Clear();
+        sections.Clear();
         markers.Clear();
         codePanels.Clear();
         int pos = 0;
@@ -418,10 +425,11 @@ public sealed partial class EditorSurface
             bool panel = block.Kind == Kind.Code && figure == null;
             if (panel) codePanels.Add(index);
             // 글머리와 본문, 캐럿, 선택 영역과 체크박스의 클릭 위치가 같은 원점을 쓴다.
-            float indent = panel ? CodePadding : 0;
+            float indent = block.Kind == Kind.Summary ? SummaryPadding : panel ? CodePadding : 0;
             float w = Math.Max(40, available - indent * 2);
             // 패널 폭은 그대로 두고 줄바꿈 폭에서만 복사 버튼 자리를 뺀다.
-            float reserve = panel ? CopyButtonSize : figure != null ? 24 : 0;
+            float reserve = block.Kind == Kind.Summary ? DetailsOptionWidth(w) :
+                panel ? CopyButtonSize : figure != null ? 24 : 0;
             var layout = Layout(block, Math.Max(20, w - reserve));
             rows.Add(new(block, layout, pos, left + indent, y + indent, w, figure));
             y = rows[^1].OuterBottom;

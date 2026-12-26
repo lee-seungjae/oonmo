@@ -215,6 +215,7 @@ public sealed partial class EditorSurface
         pressedPointer = null;
         if (slider != null) { slider = null; InvalidateVisual(); }
         pressedTask = null;
+        pressedDetails = null;
         pressedLink = null;
         pressedCopy = null;
         dragging = false;
@@ -299,8 +300,9 @@ public sealed partial class EditorSurface
         }
         pressedPointer = e.PointerId;
         pressedTask = TaskAt(point);
+        pressedDetails = DetailsOptionAt(point);
         pressedLink = CommandModifier(e.Modifiers) ? LinkAt(point) : null;
-        if (pressedTask == null && pressedLink == null)
+        if (pressedTask == null && pressedDetails == null && pressedLink == null)
         {
             dragging = true;
             if (clickCount < 3 && ImageAt(point) is int at)
@@ -387,7 +389,7 @@ public sealed partial class EditorSurface
         }
         var link = LinkAt(point);
         ShowLinkHint(link);
-        bool hand = link != null && CommandModifier(e.Modifiers) || TaskAt(point) != null ||
+        bool hand = link != null && CommandModifier(e.Modifiers) || TaskAt(point) != null || DetailsOptionAt(point) != null ||
             FigureAt(point) != null || ImageAt(point) != null;
         Cursor = hand ? handCursor : textCursor;
     }
@@ -401,6 +403,7 @@ public sealed partial class EditorSurface
             EndResize(!Model.Busy);
         }
         var task = pressedTask;
+        var details = pressedDetails;
         var link = pressedLink;
         var code = pressedCopy;
         CancelPointer();
@@ -411,6 +414,8 @@ public sealed partial class EditorSurface
             ClearCopyFeedback();
             Model.CopyCode(index, () => ShowCopied(index));
         }
+        else if (details is int heading && DetailsOptionAt(Local(e.Position)) == heading)
+            Editor.ToggleDetailsOpen(heading);
         else if (link != null && LinkAt(Local(e.Position)) == link)
         {
             ShowLinkHint(null);

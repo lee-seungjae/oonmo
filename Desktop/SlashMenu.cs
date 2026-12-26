@@ -20,6 +20,7 @@ internal sealed partial class MainWindow
         new("Code", "코드 블록", "```", "code", Kind.Code),
         new("Rule", "구분선", "---", "divider rule hr", Kind.Rule),
         new("Table", "표", "", "table 테이블"),
+        new("Details", "접기", "", "details summary toggle 접기 블록"),
         new("Image", "이미지", "", "image picture 그림 사진"),
         new("Mermaid", "Mermaid 다이어그램", "", "diagram 머메이드")
     ];
@@ -53,6 +54,7 @@ internal sealed partial class MainWindow
             Kind.Bullet or Kind.Number or Kind.Task => editor.Current.Kind != item.Style,
             Kind.Code => editor.CanFormatBlock && !editor.Current.Content.HasImages,
             Kind.Quote => editor.CanFormatBlock && !editor.Current.Quoted,
+            null when item.Id == "Details" => editor.CanInsertDetails,
             not null => editor.CanFormatBlock && editor.Current.Kind != item.Style,
             // 메뉴가 열리는 위치에서는 표도 삽입할 수 있다. '표'를 조합하는 중에도 항목을 유지한다.
             null => true
@@ -111,6 +113,7 @@ internal sealed partial class MainWindow
             switch (item.Id)
             {
                 case "Table": ShowTableTools(); break;
+                case "Details": Model.Editor.InsertDetails(); break;
                 case "Image": Model.ImageCommand(); break;
                 case "Mermaid": ShowDiagram(); break;
             }

@@ -166,6 +166,11 @@ public sealed partial class Editor
             for (int i = 0; i < body.Blocks.Count; i++)
             {
                 var block = body.Blocks[i];
+                if (block.Kind == Kind.Summary)
+                {
+                    int label = raw.IndexOf("<summary>", at, StringComparison.OrdinalIgnoreCase);
+                    if (label >= 0) at = label + "<summary>".Length;
+                }
                 // 문단 사이의 빈 줄 다음에 언어 이름이 있는 펜스가 와도 코드 본문부터 찾는다.
                 while (at < raw.Length && raw[at] == '\n') at++;
                 string margin = block.Margins.IsEmpty ? "" : block.Margins[0];
@@ -250,6 +255,13 @@ public sealed partial class Editor
                     if (block.Kind == Kind.Code && block.UnclosedFence == null && at < raw.Length)
                         at = raw.IndexOf('\n', at) is >= 0 and var close ? close + 1 : raw.Length;
                     if (at < raw.Length) at = raw.IndexOf('\n', at) is >= 0 and var line ? line + 1 : raw.Length;
+                }
+                int shared = i + 1 == body.Blocks.Count ? 0 : body.Blocks[i + 1].Path.Shared();
+                for (int d = block.Path.Length - 1; d >= shared; d--)
+                {
+                    if (block.Path[d].Kind != ContainerKind.Details) continue;
+                    int end = raw.IndexOf("</details>", at, StringComparison.OrdinalIgnoreCase);
+                    if (end >= 0) at = end + "</details>".Length;
                 }
             }
             return map;

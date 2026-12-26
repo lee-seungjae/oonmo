@@ -124,6 +124,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool Strike => Editor.Style.Has(Mark.Strike);
     public bool InlineCode => Editor.Style.Has(Mark.Code);
     public bool InTable => Editor.Current.Cell != null;
+    public bool InSummary => Editor.Current.Kind == Kind.Summary;
     public bool CanUseTable => InTable || Editor.CanInsertTable;
     public string TableActionLabel => InTable ? "표 편집" : "표 삽입";
     public bool Bullet => Editor.Current.Marker?.Style == Kind.Bullet;
@@ -137,7 +138,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
 
     public void ImageCommand()
     {
-        if (SourceMode) return;
+        if (SourceMode || InSummary) return;
         if (Editor.SelectedImage != null) ImageRequested?.Invoke();
         else Run(async () => await InsertFiles(await Dialogs.PickImages(true)));
     }
@@ -176,6 +177,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         Kind.Code => "코드 블록",
         Kind.Rule => "구분선",
         Kind.Definition => "참조 정의",
+        Kind.Summary => "접기 제목",
         _ => "인용문"
     };
 

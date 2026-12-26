@@ -228,7 +228,7 @@ public static partial class Markdown
         for (int i = 0; i < blocks.Count; i++)
         {
             var b = blocks[i];
-            if (b.Leaf is Kind.Definition or Kind.Code or Kind.Rule) continue;
+            if (b.Leaf is Kind.Definition or Kind.Code or Kind.Rule or Kind.Summary) continue;
             Block updated;
             if (b.Cell is { } cell)
             {

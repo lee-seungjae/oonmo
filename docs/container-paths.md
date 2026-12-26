@@ -67,17 +67,18 @@ Document
   Blocks       ImmutableList<Block>
 
 Block
-  Leaf         Body, H1…H6, Code, Rule, Cell
+  Leaf         Body, H1…H6, Code, Rule, Cell, Definition, Summary
   Content      Rich
   Path         ImmutableArray<PathStep>
   …            원문, 줄 끝, 언어 등 기존 블록 정보
 
 PathStep
-  Kind         Quote, List, Item, Table
+  Kind         Quote, List, Item, Table, Details
   IsStart      이 블록에서 이 단계가 시작되는지 여부
   List         목록 기호와 시작 번호
   Done         항목의 체크 상태
   Columns      표의 열 정렬 배열
+  Details      GitHub의 기본 펼침 여부와 접기 태그 원문
 ```
 
 **한 컨테이너의 속성은 그것이 시작되는 블록의 해당 단계에 한 번만 쓴다.** 첫 예시의 `사과`에는 목록의 기호와 항목의 체크 상태를 각각 `List*`와 `Item*`에 둔다. `후지`에서 체크 상태를 바꾸면 `사과`의 `Item*`만 교체한다. `후지`에는 속성 사본이 없다.
@@ -88,6 +89,11 @@ PathStep
 | `List` | 글머리 기호 또는 번호 구분자와 시작 번호 | 항목 순서, 각 항목의 표시 번호와 본문 시작 열 |
 | `Item` | 체크박스 없음·미완료·완료 중 하나 | 글머리를 붙일 첫 블록, 자손을 포함한 범위 |
 | `Table` | 열 순서대로 나열한 정렬 값 | 열 수, 행 수, 각 셀의 행·열과 머리글 여부 |
+| `Details` | 기본 펼침 여부와 시작·종료 태그의 원문 | 제목부터 마지막 내부 블록까지의 범위 |
+
+접기 제목은 `Summary` 블록이며 경로의 마지막 단계가 `Details*`다. 본문은 `Details`를 이어받는다. 목록이나 표는 그 뒤에 각자의 경로를 붙인다. [마크다운 변환기](../Core/MarkdownDetails.cs)는 코드와 표를 먼저 판별한 뒤 짝이 맞는 태그를 묶고, 경로가 끝날 때 닫는 태그를 쓴다. 제목 없이 본문만 복사하거나 제목을 제거하면 해당 단계만 벗긴다.
+
+운모에서는 접기 영역을 항상 펼쳐 두므로 캐럿, 선택과 검색은 같은 블록 배열을 사용한다. `DetailsInfo.Open`은 GitHub에서 읽을 때의 기본값이다. 제목 옆 설정을 변경하면 문서 편집으로 기록하며, 검색이나 커서 이동으로는 바뀌지 않는다.
 
 `Quote`, `List`, `Item`은 마크다운의 중첩을 표현한다. `Table`은 지금처럼 셀 하나를 편집 블록 하나로 다루기 위해 경로 끝에만 두는 묶음이다. 표 셀 안에는 인라인 서식과 이미지, 셀 내부 줄바꿈을 허용한다. 표 구분선의 원문과 초과 필드는 [기존 표 변환기](../Core/MarkdownTables.cs)처럼 해당 행에 연결해 보존한다.
 
