@@ -22,7 +22,9 @@ internal sealed class PointerTrace
         if (inEditor) editor++;
     }
 
-    internal async Task Run(CancellationToken token)
+    internal string Message { get; private set; } = "";
+
+    internal async Task Run(CancellationToken token, Action refresh)
     {
         var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
         if (OperatingSystem.IsWindows() && handle != 0)
@@ -34,7 +36,8 @@ internal sealed class PointerTrace
             while (await timer.WaitForNextTickAsync(token))
             {
                 string counts = native ? $"위치 판정 {hit}   창 테두리 {frame}   창 내부 {client}   " : "";
-                window.Title = $"oonmo   UI {++ticks}   {counts}AwAUI {routed}   편집기 {editor}";
+                Message = $"UI {++ticks}   {counts}AwAUI {routed}   편집기 {editor}";
+                refresh();
             }
         }
         catch (OperationCanceledException) { }

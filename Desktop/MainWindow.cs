@@ -15,20 +15,23 @@ internal sealed partial class MainWindow : WindowView
 
     internal MainWindow(RemoteImageSource remote, string? recoveryFolder = null, bool trace = false,
         DocumentWindows? windows = null)
-        : base("oonmo", 1040, 820, 560, 380, main: true)
+        : base("oonmo", 1040, 820, 640, 380, main: true)
     {
+        Window.Decorations = WindowDecorations.ExtendClientArea;
+        Window.StateChanged += _ => Refresh();
+        Window.TitleBarInsetsChanged += _ => Refresh();
         if (trace) tracePointer = new(Window);
         windows ??= new DocumentWindows(RemoteImageSource.ForUser, recoveryFolder, trace);
         Model = new MainWindowViewModel(new DocumentDialogs(this),
             uri => Host.Platform.Launcher?.LaunchUriAsync(uri) ?? Task.FromResult(false), remote, recoveryFolder, windows);
         windows.Register(this);
         Surface = new(Model);
-        Window.Title = $"{Model.FileName} — oonmo";
+        Window.Title = Model.WindowTitle;
         Model.PropertyChanged += (_, e) =>
         {
-            if (tracePointer == null && e.PropertyName is null or nameof(Model.FileName))
+            if (e.PropertyName is null or nameof(Model.FileName) or nameof(Model.Dirty))
             {
-                string title = $"{Model.FileName} — oonmo";
+                string title = Model.WindowTitle;
                 if (Window.Title != title) Window.Title = title;
             }
             Refresh();
@@ -96,7 +99,7 @@ internal sealed partial class MainWindow : WindowView
         Surface.OnLayout();
         Surface.Focus();
         if (CheckRecovery) Startup = Model.OfferRecovery(items => Dialog<RecoveryItem?>(new RecoveryDialog(items)));
-        if (tracePointer != null) _ = tracePointer.Run(lifetime.Token);
+        if (tracePointer != null) _ = tracePointer.Run(lifetime.Token, Refresh);
     }
 
     protected override void Closed()
@@ -156,6 +159,7 @@ internal sealed partial class MainWindow : WindowView
         if (Model.HasFileWarning) root.Children.Add(FileWarning());
         body.Key = "body";
         root.Children.Add(body);
+        if (tracePointer != null) root.Children.Add(Label("PointerTrace", tracePointer.Message, "small ellipsis"));
         root.Children.Add(Footer());
         if (panel != null) root.Children.Add(Panel());
         if (slash != null && choices.Length != 0) root.Children.Add(SlashMenu());
@@ -165,6 +169,8 @@ internal sealed partial class MainWindow : WindowView
                 Id = "ToolbarTooltip", Ref = RefFor("ToolbarTooltip"), Class = "toolbar-tooltip",
                 Role = Role.Tooltip, Children = { tip.Text }
             });
+        if (OperatingSystem.IsLinux() && Window.WindowState == WindowState.Normal)
+            AddResizeBorders(root);
         return root;
     }
 

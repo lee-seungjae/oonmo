@@ -217,7 +217,7 @@ internal static class FrontmatterTests
             win.RightClick(At(Cell(8).Center));
             win.Click("DeleteProperty");
             Eq(model.Editor.Doc.Frontmatter!.Columns, 5, "우클릭으로 속성 삭제");
-            win.Resize(560);
+            win.Resize(640);
             string wide = string.Join("\n", Enumerable.Range(0, 10).Select(i => $"property{i}: value{i}"));
             string table = "| firstcolumnlongname | secondcolumnlongname | thirdcolumnlongname | fourthcolumnlongname |\n|---|---|---|---|\n| a | b | c | d |";
             Open("---\n" + wide + "\n---\n\n본문\n\n" + table + "\n\n다음\n\n" + table);
@@ -227,13 +227,13 @@ internal static class FrontmatterTests
             win.Wheel(At(Cell(2).Center), -96, modifiers: KeyModifiers.Shift);
             Eq(Cell(0).Left, left + 0.5f, "Shift+휠로 수평 이동");
             Drag(-1, 450);
-            Eq(Cell(0).Left < 0 && Cell(18).Right < 529, true, "Frontmatter 가로 스크롤");
+            Eq(Cell(0).Left < 0 && Cell(18).Right < 609, true, "Frontmatter 가로 스크롤");
             Eq(surface.GetBlockBounds(0).Left, left, "본문 가로 위치 고정");
             Drag(-1, -500);
             Click(Cell(0));
             for (int i = 0; i < 9; i++) win.KeyDown(PhysicalKey.Tab);
             Eq(win.Input("PropertyInput").Value, "property9", "Tab으로 마지막 열까지 이동");
-            Eq(Cell(18).Right <= 528, true, "Tab으로 이동한 속성 자동 노출");
+            Eq(Cell(18).Right <= 608, true, "Tab으로 이동한 속성 자동 노출");
             win.KeyDown(PhysicalKey.Tab, KeyModifiers.Shift);
             Eq(win.Input("PropertyInput").Value, "property8", "Shift+Tab으로 이전 속성 이동");
             win.KeyDown(PhysicalKey.Escape);

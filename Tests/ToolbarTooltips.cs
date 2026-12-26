@@ -20,7 +20,7 @@ internal static class ToolbarTooltips
         try
         {
             root.Clock = clock;
-            window.Resize(560);
+            window.Resize(640);
             window.Model.OpenLink("#없는-제목");
             string error = window.Get("StatusLabel").TextContent;
             Eq(error.Contains("제목을 찾을 수 없"), true, "상태 표시줄에 오류 표시");

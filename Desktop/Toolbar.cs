@@ -112,8 +112,7 @@ internal sealed partial class MainWindow
         button.Children.Add(new AwAUI.UI.Svg(Icons[id]) { Width = 22, Height = 22, Style = "pointer-events:none;" });
         if (id == "SaveButton")
         {
-            button.Class = "primary";
-            button.Style = "gap:5px;min-width:80px;";
+            button.Class = "primary save";
             button.Children.Add("저장");
         }
         return WithTooltip(button, hint);
@@ -132,15 +131,6 @@ internal sealed partial class MainWindow
         button.OnPointerDown = e => e.PreventDefault();
         return WithTooltip(button, OperatingSystem.IsMacOS() ? "본문 · 소스 전환   ⌘+/" : "본문 · 소스 전환   Ctrl+/");
     }
-
-    private Node Header() => Box("row head",
-        new Image { Source = Logo, Width = 36, Height = 36, Alt = "" },
-        Label("AppName", "oonmo", "brand"), Label("DocumentName", Model.FileName, "grow ellipsis"),
-        Box("row modes", ModeButton(false), ModeButton(true)),
-        Tool("SearchButton", "찾기   Ctrl+F  ·  바꾸기   Ctrl+H", () => ShowSearch(false), active: Model.Search.IsOpen),
-        Tool("NewButton", "새 문서   Ctrl+N", Model.New),
-        Tool("OpenButton", "파일 열기   Ctrl+O", Model.Open),
-        Tool("SaveButton", "저장   Ctrl+S", Model.Save));
 
     private Node Toolbar() => Box("row toolbar",
         Tool("UndoButton", "실행 취소   Ctrl+Z", Model.Undo, Model.CanUndo),

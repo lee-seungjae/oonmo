@@ -140,7 +140,7 @@ internal static class SlashMenuTests
         w.TextInput("/");
         Eq((Visible(), editor.Doc.Text), (false, "/"), "소스 모드에서 일반 문자");
 
-        w.Native.SetClientSize(new(560, 380));
+        w.Native.SetClientSize(new(640, 380));
         editor = Open();
         w.TextInput("/");
         Key(PhysicalKey.ArrowUp);

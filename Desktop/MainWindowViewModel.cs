@@ -91,7 +91,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
             Editor.SetSourceMode(source);
         });
     }
-    public string FileName => name + (Dirty ? "  •" : "");
+    public string FileName => name;
+    internal string WindowTitle => $"{name}{(Dirty ? "  •" : "")} — oonmo";
     internal string? StartupWarning { get; set; }
     public string Message => hint ?? (status != "" ? status : recoveryWarning ?? StartupWarning ??
         (Dirty ? "변경 사항 있음" : HasFileWarning ? "원본 확인 필요" : file == null ? "새 문서" : "저장됨"));

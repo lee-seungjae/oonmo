@@ -58,15 +58,15 @@ static class Notifications
 
         editor.Toggle(Mark.Bold);
         Eq(window.Get("BoldButton").HasClass("linked"), true, "pending format binding");
-        Eq(window.Get("DocumentName").TextContent, "제목 없음.md", "pending format does not edit the document");
+        Eq(window.Visible("DirtyMark"), false, "서식만 켜면 미저장 표시 없음");
         editor.Insert("한글");
-        Eq(window.Get("DocumentName").TextContent, "제목 없음.md  •", "model edit marks the document dirty");
+        Eq((window.Visible("DirtyMark"), window.Window.Title), (true, "제목 없음.md  • — oonmo"), "편집 후 상단과 창 제목의 미저장 표시");
         Eq(window.Get("CharacterCount").TextContent, "2자", "model edit refreshes count");
         Eq(!window.Get("UndoButton").IsDisabled, true, "history binding");
         editor.Undo();
         Eq(!window.Get("UndoButton").IsDisabled, false, "last undo sees an empty undo stack");
         Eq(!window.Get("RedoButton").IsDisabled, true, "redo is already available");
-        Eq(window.Get("DocumentName").TextContent, "제목 없음.md", "undo to saved document clears dirty flag");
+        Eq((window.Visible("DirtyMark"), window.Window.Title), (false, "제목 없음.md — oonmo"), "실행 취소로 미저장 표시 해제");
         editor.Redo();
         Eq(!window.Get("RedoButton").IsDisabled, false, "last redo sees an empty redo stack");
         editor.Select(0, 1);

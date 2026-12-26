@@ -15,7 +15,7 @@ oonmo는 운영체제에 설치된 글꼴을 사용합니다. Linux에서는 Not
 
 ### 앱 아이콘
 
-창과 상단 도구 모음, Windows 실행 파일은 [같은 아이콘](../Desktop/Assets/Oonmo.ico)을 사용합니다. [투명 PNG 원본](../Desktop/Assets/Oonmo.png)을 바꾸면 ImageMagick으로 크기별 아이콘을 다시 만드세요.
+문서 창의 통합 제목 표시줄과 Windows 실행 파일은 [같은 아이콘](../Desktop/Assets/Oonmo.ico)을 사용합니다. [투명 PNG 원본](../Desktop/Assets/Oonmo.png)을 바꾸면 ImageMagick으로 크기별 아이콘을 다시 만드세요.
 
 ```sh
 magick Desktop/Assets/Oonmo.png -define icon:auto-resize=256,128,96,64,48,40,32,24,20,16 Desktop/Assets/Oonmo.ico
@@ -60,7 +60,7 @@ dotnet run --project Tests -- docs/images/oonmo-jeju.png
 dotnet run --project Desktop -- --software
 ```
 
-마우스 입력이 간헐적으로 멈출 때는 `dotnet run --project Desktop -- --trace-pointer`로 실행합니다. 창 제목에 UI 타이머와 마우스 이벤트 누적 횟수가 표시됩니다. Windows에서는 창 테두리와 내부에 도착한 메시지, AwAUI와 편집기에 전달된 이벤트를 구분합니다. 좌표나 문서 내용은 기록하지 않습니다.
+마우스 입력이 간헐적으로 멈출 때는 `dotnet run --project Desktop -- --trace-pointer`로 실행합니다. 상태 표시줄 위에 UI 타이머와 마우스 이벤트 누적 횟수가 표시됩니다. Windows에서는 창 테두리와 내부에 도착한 메시지, AwAUI와 편집기에 전달된 이벤트를 구분합니다. 좌표나 문서 내용은 기록하지 않습니다.
 
 ## 구현 살펴보기
 

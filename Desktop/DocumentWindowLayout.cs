@@ -5,9 +5,9 @@ internal static class DocumentWindowLayout
     private const float Step = 32;
 
     // 창 위치는 바깥 테두리 기준이고 크기는 본문 영역 기준이다.
-    // Windows의 기본 테두리와 제목 표시줄이 들어갈 여유를 남긴다.
+    // Windows에서 제목 표시줄을 통합하면 좌우와 아래쪽에만 기본 테두리가 남는다.
     private static Rect Available(Rect work) => OperatingSystem.IsWindows()
-        ? new(work.X, work.Y, work.Width - 16, work.Height - 40) : work;
+        ? new(work.X, work.Y, work.Width - 16, work.Height - 8) : work;
 
     private static Size Fit(Window window, Size size, Rect area)
     {

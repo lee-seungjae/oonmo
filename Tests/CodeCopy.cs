@@ -99,7 +99,7 @@ internal static class CodeCopy
         Eq(Markdown.Write(model.Editor.Doc), "abc", "이전 복사본과 같은 글자라도 코드에 굵은 서식을 붙이지 않음");
 
         float width = window.Native.ClientSize.Width;
-        window.Resize(560);
+        window.Resize(640);
         string longLine = new('m', 160);
         open($"```\n{longLine}\n```");
         Eq(surface.GetBlockBounds(0).Height > 70, true, "좁은 창에서 긴 코드 줄바꿈");

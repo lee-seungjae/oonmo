@@ -207,7 +207,7 @@ RunDesktop((lifetime, window) =>
     Eq(workspace.Editor.Current.Kind, Kind.H2, "select heading via menu");
     Eq(window.Get("ParagraphLabel").TextContent, "제목 2", "updated heading label");
     Eq(workspace.IsFocused, true, "focus returns from flyout");
-    Eq(window.Get("DocumentName").TextContent, "제주 여행.md  •", "unsaved changes indicator");
+    Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("제주 여행.md", true), "파일명 옆에 미저장 표시");
     Eq(!window.Get("UndoButton").IsDisabled, true, "undo available after style change");
     ClickAt(Center(window.Get("UndoButton")));
     Eq(workspace.Editor.Current.Kind, Kind.H1, "undo action from toolbar");
@@ -278,7 +278,7 @@ RunDesktop((lifetime, window) =>
     files.NextSave = output;
     ClickAt(Center(window.Get("SaveButton")));
     window.MouseMove(InEditor(workspace.GetCaretRect().Center));
-    Eq(window.Get("DocumentName").TextContent, "test.md", "name after using save button");
+    Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("test.md", false), "저장 후 새 파일명과 저장 상태");
     Eq(window.Get("StatusLabel").TextContent, "저장 완료", "saved status binding");
     Key(PhysicalKey.KeyS, ctrl);
     Eq(Encoding.UTF8.GetString(output.ReadAllBytes()), "# 한\n\n**본문**", "save file");
@@ -669,7 +669,7 @@ RunDesktop((lifetime, window) =>
     Open(ListSpacing.Multiple);
     Eq((!SpacingButton().IsDisabled, SpacingButton().HasClass("linked")), (false, true), "필수 간격은 켜진 채 비활성화");
     var spacingWidth = window.Native.ClientSize.Width;
-    window.Resize(560);
+    window.Resize(640);
     window.MouseMove(Center(SpacingButton()));
     WaitForUi(() => window.Visible("ToolbarTooltip"));
     var spacingTip = window.Get("ToolbarTooltip");

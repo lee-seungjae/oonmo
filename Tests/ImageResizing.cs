@@ -231,9 +231,9 @@ static class ImageResizing
             Draw();
             Drag(0, 1200);
             Eq(model.Editor.SelectedImage?.Width, 1012, "본문 가용 너비 제한");
-            window.Resize(560);
+            window.Resize(640);
             Draw();
-            Eq(Box().Width < 560 && model.Editor.SelectedImage?.Width == 1012, true, "좁은 창에서는 표시만 축소");
+            Eq(Box().Width < 640 && model.Editor.SelectedImage?.Width == 1012, true, "좁은 창에서는 표시만 축소");
             Drag(0, 100);
             Eq(model.Editor.SelectedImage?.Width, 1012, "이미 화면을 채운 그림을 더 늘려도 원래 너비 유지");
             window.Resize(1200);
@@ -276,13 +276,13 @@ static class ImageResizing
             Eq(Markdown.Read(Markdown.Write(model.Editor.Doc)).Blocks[2].Content.OnlyImage?.Width,
                 expanded, "표 안 그림의 저장과 재열기");
 
-            window.Resize(560);
+            window.Resize(640);
             Open("| A | B |\n| --- | --- |\n| " + new string('m', 60) + " | " + src + " |");
             cell = model.Editor.Doc.Start(3);
             // 두 번째 열을 표의 오른쪽 경계까지 스크롤해 여백 뒤에 그림을 둔다.
-            window.Wheel(Position(new Point(280, Box(cell).Center.Y)), 0, surface.GetBlockBounds(3).Left - 527.5f);
+            window.Wheel(Position(new Point(280, Box(cell).Center.Y)), 0, surface.GetBlockBounds(3).Left - 607.5f);
             var hidden = Position(new Point(Box(cell).Left + 8, Box(cell).Center.Y));
-            Eq(hidden.X is > 528 and < 560, true, "표 바깥 여백 뒤에 그림이 놓이는 조건");
+            Eq(hidden.X is > 608 and < 640, true, "표 바깥 여백 뒤에 그림이 놓이는 조건");
             window.MouseMove(hidden);
             window.MouseDown(hidden);
             window.MouseUp(hidden);

@@ -706,7 +706,7 @@ static class Links
         Click(At(5, 0.1), ctrl);
         Eq(launched.Count, 4, "인라인 코드 바로 뒤의 글자는 링크에서 제외");
         float originalWidth = window.Native.ClientSize.Width;
-        window.Resize(560);
+        window.Resize(640);
         const string header = "| A | B |\n| --- | --- |\n";
         open(header + $"| 1 | [연결]({Address})<br>가운데<br>[다음]({Other}) |");
         int first = surface.Editor.Doc.Start(3);
@@ -723,9 +723,9 @@ static class Links
         }
         open(header + "| " + new string('m', 60) + $" | [연결]({Address}) |");
         first = surface.Editor.Doc.Start(3);
-        AlignSecondColumn(527.5f);
+        AlignSecondColumn(607.5f);
         var hidden = At(first, 0.5);
-        Eq(hidden.X is > 528 and < 560, true, "오른쪽 여백 뒤에 가려진 링크 위치");
+        Eq(hidden.X is > 608 and < 640, true, "오른쪽 여백 뒤에 가려진 링크 위치");
         window.MouseMove(hidden, ctrl);
         Eq(surface.Cursor, "text", "가려진 링크 위치에서 손가락 포인터가 뜨지 않음");
         Click(hidden, ctrl);

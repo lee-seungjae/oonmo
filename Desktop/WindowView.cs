@@ -106,12 +106,37 @@ internal abstract class WindowView : Component
         input,textarea { color:#202d31;background:white;font:inherit;border:1px solid #c9d8d4;border-radius:5px;padding:5px 8px;min-width:0; }
         input { height:32px; }
         input:focus,textarea:focus { border-color:#127669; }
-        .head { height:58px;padding:0 23px;gap:9px;border-bottom:1px solid #e1e7e5; }
         .modes { background:#f1f5f4;border:1px solid #dce6e3;border-radius:8px;padding:2px;gap:2px; }
         button.mode { background:transparent;color:#536665;font-size:13px;height:28px;padding:0 11px; }
         button.mode:hover { background:#e4efea; }
         button.mode.linked { background:white;color:#0c7161;font-weight:bold;border:1px solid #c9ded9; }
-        .brand { font-weight:bold;font-size:21px;margin-right:20px; }
+        .head { height:52px;padding:0 0 0 18px;gap:12px;border-bottom:1px solid #dee6e5; }
+        .brand { gap:6px;margin-right:9px;flex-shrink:0;font-size:20px;font-weight:bold; }
+        .logo { width:32px;height:32px; }
+        .document-name { gap:8px; }
+        .filename { color:#3f5251;min-width:0;flex:0 1 auto; }
+        .dirty-mark { width:6px;height:6px;border-radius:3px;background:#10786a;flex-shrink:0; }
+        .actions { gap:6px;flex-shrink:0; }
+        .actions button.tool { width:36px;flex:0 0 36px; }
+        button.save { gap:5px;min-width:78px; }
+        .caption-buttons { gap:0;flex-shrink:0; }
+        button.caption-button { width:46px;height:51px;padding:0;flex-shrink:0;border-radius:0;cursor:default;background:transparent;color:#1d2a2a; }
+        button.caption-button:hover { background:#e9edec; }
+        button.caption-button:active { background:#dce2e1; }
+        button.close:hover { background:#c42b1c;color:white; }
+        button.close:active { background:#ad2419;color:white; }
+        @media (max-width:799px) {
+            .head { padding-left:12px;gap:8px; }
+            .brand { gap:4px;margin-right:4px;font-size:17px; }
+            .logo { width:28px;height:28px; }
+            .filename { font-size:13px; }
+            .document-name { gap:6px;margin-right:6px; }
+            .actions { gap:2px; }
+            button.mode { padding:0 7px; }
+            .actions button.tool { width:31px;flex-basis:31px; }
+            button.save { gap:3px;min-width:64px;padding:0 7px;font-size:13px; }
+            button.caption-button { width:43px; }
+        }
         .toolbar { height:50px;justify-content:center;gap:0;background:#f9fbfa;border-bottom:1px solid #e1e7e5; }
         .tool { background:transparent;padding:0;flex:0 1 38px;min-width:24px;height:33px; }
         .tool:hover { background:#e4efea; }

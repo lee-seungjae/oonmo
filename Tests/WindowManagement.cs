@@ -29,6 +29,78 @@ internal static class WindowManagement
         Eq(child.ExitCode, 0, "다른 작업 폴더에서 실행한 프로세스가 요청을 전달하고 종료");
     }
 
+    private static void TitleBar()
+    {
+        var window = new MainWindow(new RemoteImageSource()) { CheckRecovery = false };
+        var files = new TestDialogs { Discard = false };
+        window.Model.Dialogs = files;
+        window.Show();
+        Rect Bounds(string id) => window.Get(id).GetBoundingClientRect();
+        WindowHitTestKind Region(Point point) => window.Native.NonClientHitTest!(point);
+        Eq(window.Native.Decorations, WindowDecorations.ExtendClientArea, "문서 창은 기본 제목 표시줄 없이 열기");
+        Eq(window.Get("DocumentName").TextContent, "제목 없음.md", "새 문서의 파일명");
+        Eq(Region(Bounds("DocumentName").Center), WindowHitTestKind.Caption, "새 문서 파일명으로 창 이동");
+        Eq(Region(new Point(Bounds("BodyMode").Left - 10, Bounds("BodyMode").Center.Y)),
+            WindowHitTestKind.Caption, "상단 빈 공간으로 창 이동");
+        window.Resize(560);
+        Eq(window.Window.ClientSize.Width, 640f, "문서 창의 최소 너비");
+        window.TextInput("새 글");
+        Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("제목 없음.md", true),
+            "새 문서를 편집하면 파일명 옆에 미저장 표시");
+        window.Model.Undo();
+        PumpUi();
+        Eq(window.Visible("DirtyMark"), false, "새 문서 변경을 취소하면 미저장 표시 제거");
+
+        string name = new string('한', 60) + ".md";
+        files.NextOpen = new MemoryFile(name, "본문");
+        window.Model.LoadFixture();
+        window.TextInput("새 ");
+        Eq(window.Window.Title, $"{name}  • — oonmo", "창 전환용 제목에는 긴 파일명을 모두 유지");
+        foreach (int width in new[] { 640, 1040 })
+        {
+            window.Resize(width);
+            foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+            {
+                window.SetScale(scale);
+                foreach (string id in new[] { "AppName", "DocumentName", "DirtyMark" })
+                    Eq(Region(Bounds(id).Center), WindowHitTestKind.Caption, $"{width}px, {scale}배에서 {id}로 창 이동");
+                Eq(Bounds("DocumentName").Right < Bounds("DirtyMark").Left && Bounds("DirtyMark").Right < Bounds("BodyMode").Left,
+                    true, "파일명이 길어도 미저장 표시 노출");
+                foreach (string id in new[] { "BodyMode", "SourceMode", "SearchButton", "NewButton", "OpenButton", "SaveButton" })
+                    Eq(Region(Bounds(id).Center), WindowHitTestKind.Client, $"{id}에서 창 이동 방지");
+                if (OperatingSystem.IsMacOS()) continue;
+                Eq(Bounds("SaveButton").Right < Bounds("window-minimize").Left, true, "저장과 최소화 버튼 분리");
+                Eq(Region(Bounds("window-minimize").Center), WindowHitTestKind.MinimizeButton, "최소화 영역");
+                Eq(Region(Bounds("window-maximize").Center), WindowHitTestKind.MaximizeButton, "최대화와 스냅 영역");
+                Eq(Region(Bounds("window-close").Center), WindowHitTestKind.CloseButton, "닫기 영역");
+            }
+        }
+        window.SetScale(1);
+        if (OperatingSystem.IsLinux())
+        {
+            Eq(Region(new Point(1, 1)), WindowHitTestKind.ResizeNorthWest, "왼쪽 위 모서리로 크기 조절");
+            Eq(Region(new Point(1039, 300)), WindowHitTestKind.ResizeEast, "오른쪽 테두리로 크기 조절");
+        }
+        if (!OperatingSystem.IsMacOS())
+        {
+            window.Click("window-maximize");
+            Eq(window.Native.IsMaximized, true, "최대화 버튼 동작");
+            window.Native.SendStateChanged(WindowState.Maximized);
+            Eq(window.Get("window-maximize").AriaLabel, "이전 크기로 복원", "최대화 후 버튼 갱신");
+            window.Click("window-maximize");
+            Eq(window.Native.IsMaximized, false, "복원 버튼 동작");
+            window.Native.SendStateChanged(WindowState.Normal);
+            window.Click("window-minimize");
+            Eq(window.Native.IsMinimized, true, "최소화 버튼 동작");
+            window.Native.SendStateChanged(WindowState.Normal);
+            window.Click("window-close");
+            Eq((window.Window.IsClosed, window.Model.Dirty), (false, true), "닫기 버튼에서도 저장하지 않은 변경 보호");
+        }
+        files.Discard = true;
+        window.Close();
+        WaitForUi(() => window.Window.IsClosed);
+    }
+
     private static void Placement(HeadlessScreens screens)
     {
         var original = screens.All.ToArray();
@@ -252,6 +324,7 @@ internal static class WindowManagement
         try
         {
             var screens = (HeadlessScreens)lifetime.PlatformBackend!.Screens!;
+            TitleBar();
             Placement(screens);
             Restore(screens, root.FullName);
             RelativeLinks(root, manager, ctrl);
