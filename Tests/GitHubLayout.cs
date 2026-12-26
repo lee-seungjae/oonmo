@@ -47,6 +47,46 @@ static class GitHubLayout
         window.Resize(original);
     }
 
+    internal static void Bullets(MainWindow window, Action<string> open, Action<PhysicalKey, KeyModifiers> key)
+    {
+        var surface = window.Surface;
+        // 실제 화면에서 테두리, 가운데, 모서리의 색으로 세 모양을 구분한다.
+        char Shape(Bitmap frame, int index, int outer = 0)
+        {
+            var box = surface.GetBlockBounds(index);
+            var center = ToWindow(surface, new Point(box.Left - 15 - outer * 32, box.Center.Y));
+            float scale = (float)window.Native.RenderScale;
+            bool Ink(float dx, float dy) =>
+                frame.GetPixel((int)((center.X + dx) * scale), (int)((center.Y + dy) * scale)).R < 0.5f;
+            if (!Ink(2.5f, 0)) return '?';
+            if (!Ink(0, 0)) return '○';
+            return Ink(2.5f, 2.5f) ? '■' : '●';
+        }
+
+        open("- 하나\n  - 둘\n    - 셋\n      - 넷");
+        using (var frame = window.Capture())
+            Eq(string.Concat(Enumerable.Range(0, 4).Select(i => Shape(frame, i))), "●○■■", "깊이에 따른 글머리표");
+
+        open("> - - 인용\n\n1. 번호\n   - 자식\n\n- [ ] 작업\n  - 자식");
+        using (var frame = window.Capture())
+        {
+            Eq((Shape(frame, 0, 1), Shape(frame, 0)), ('●', '○'), "한 줄의 두 글머리는 인용 깊이를 제외");
+            Eq((Shape(frame, 2), Shape(frame, 4)), ('○', '○'), "번호와 체크 항목도 부모 목록으로 계산");
+        }
+
+        const string original = "+ 하나\n+ 둘\n  + 셋";
+        open(original);
+        surface.Editor.Move(surface.Editor.Doc.Start(1));
+        key(PhysicalKey.Tab, KeyModifiers.None);
+        using (var frame = window.Capture())
+            Eq((Shape(frame, 1), Shape(frame, 2)), ('○', '■'), "Tab으로 부모와 자식 글머리표 갱신");
+        Eq(Markdown.Write(surface.Editor.Doc), "+ 하나\n  + 둘\n    + 셋", "들여쓴 뒤에도 원래 목록 기호 저장");
+        key(PhysicalKey.Tab, KeyModifiers.Shift);
+        using (var frame = window.Capture())
+            Eq((Shape(frame, 1), Shape(frame, 2)), ('●', '○'), "Shift+Tab으로 부모와 자식 글머리표 복원");
+        Eq(Markdown.Write(surface.Editor.Doc), original, "내어쓴 뒤 마크다운 원문 복원");
+    }
+
     internal static void Resize(MainWindow window, Action<string> open)
     {
         var view = window.Surface;

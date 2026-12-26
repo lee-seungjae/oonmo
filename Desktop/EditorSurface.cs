@@ -156,7 +156,7 @@ public sealed partial class EditorSurface
     {
         EnsureRows();
         if (!viewport.Contains(point)) return null;
-        foreach (var (index, marker, x) in markers)
+        foreach (var (index, marker, x, _) in markers)
         {
             if (marker.Done != null && new Rect(x - 33, rows[index].MarkerY - 13, 26, 26).Contains(point))
                 return (index, marker.Level);

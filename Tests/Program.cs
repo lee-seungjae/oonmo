@@ -634,6 +634,7 @@ RunDesktop((lifetime, window) =>
     TypingHistory.Window(window, Open, Key, ctrl);
     CodeCopy.Window(window, Open);
     GitHubLayout.Document(window, Open);
+    GitHubLayout.Bullets(window, Open, Key);
     GitHubLayout.Resize(window, Open);
     GitHubLayout.Table(window, Open, Key);
     window.Model.Blank();

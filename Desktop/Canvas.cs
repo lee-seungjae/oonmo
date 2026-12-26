@@ -9,11 +9,15 @@ public sealed partial class EditorSurface
         Border = C("E1E7E5"), Paper = C("FFFFFF"), MatchColor = C("FFE6A1"), SelectionColor = C("BCE6DA");
     private DrawingContext dc = null!;
     private void Fill(Rect rect, Color color) => dc.FillRect(rect, color);
-    private void Circle(Point p, float radius, Color color) => dc.FillCircle(p, radius, color);
-
     private void Round(Rect box, float radius, Color color) => dc.FillRoundRect(new(box, radius), color);
     private void Line(float x1, float y1, float x2, float y2, Color color, float width = 1) =>
         dc.DrawLine(new(x1, y1), new(x2, y2), color, new(width));
+    private void Bullet(float x, float y, int depth)
+    {
+        if (depth == 1) dc.FillCircle(new(x, y), 3, BodyInk);
+        else if (depth == 2) dc.StrokeRoundRect(new(new Rect(x - 2.5f, y - 2.5f, 5, 5), 2.5f), BodyInk, new(1));
+        else Fill(new(x - 3, y - 3, 6, 6), BodyInk);
+    }
     private void CheckBox(Rect rect, bool done)
     {
         if (!done) dc.StrokeRoundRect(new(rect, 4), C("91A29F"), new(1.5f));
@@ -71,13 +75,13 @@ public sealed partial class EditorSurface
                     if (top + height < viewport.Top || top > viewport.Bottom) continue;
                     Fill(new(panel.X, top, 4, height), RuleColor);
                 }
-                foreach (var (index, marker, x) in markers)
+                foreach (var (index, marker, x, depth) in markers)
                 {
                     var y = rows[index].MarkerY;
                     if (y + 15 < viewport.Top || y - 15 > viewport.Bottom) continue;
                     if (marker.Done is bool done) CheckBox(new(x - 29, y - 9, 18, 18), done);
                     else if (marker.Ordered) Label($"{marker.Number}{marker.Symbol}", x - 18, y, 16, BodyInk, rightLimit: x - 6);
-                    else Circle(new(x - 15, y), 3, BodyInk);
+                    else Bullet(x - 15, y, depth);
                 }
                 if (Editor.SourceMode)
                 {

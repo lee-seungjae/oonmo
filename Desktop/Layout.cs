@@ -160,7 +160,7 @@ public sealed partial class EditorSurface
     private Rect viewport;
     private float searchInset;
     private readonly List<(int Start, int End, Rect Box)> quotes = [];
-    private readonly List<(int Index, ItemMarker Marker, float X)> markers = [];
+    private readonly List<(int Index, ItemMarker Marker, float X, int Depth)> markers = [];
 
     // 경로 순서대로 여백을 배정하고 시작 블록에서만 장식을 배치한다.
     private (float Left, float Width) ContainerBounds(int index, float x, float width)
@@ -182,7 +182,8 @@ public sealed partial class EditorSurface
             {
                 var marker = block.Markers[item++];
                 x += marker.Ordered ? Math.Max(32, marker.Number.ToString().Length * 10 + 16) : 32;
-                if (step.IsStart) markers.Add((index, marker, x));
+                // 같은 줄에서 여러 목록이 시작될 수 있다. 인용을 제외하고 글머리마다 깊이를 센다.
+                if (step.IsStart) markers.Add((index, marker, x, item));
             }
         }
         return (x, Math.Max(40, end - x));
