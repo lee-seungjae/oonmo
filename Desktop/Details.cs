@@ -2,8 +2,11 @@ namespace Oonmo;
 
 public sealed partial class EditorSurface
 {
-    private const float SummaryPadding = 9;
-    private readonly List<(int Start, int End)> sections = [];
+    private const float SummaryMarkerWidth = 16;
+    private static readonly VectorPath SummaryMarker = new PathBuilder()
+        .MoveTo(0, -4).LineTo(11, -4).LineTo(5.5f, 5).Close().ToPath();
+    private readonly List<int> summaries = [];
+    private Point? detailsPointer;
     private int? pressedDetails;
 
     private static float DetailsOptionWidth(float width) => width >= 260 ? 148 : width >= 150 ? 88 : 28;
@@ -11,38 +14,66 @@ public sealed partial class EditorSurface
     private static Rect DetailsOption(Row row)
     {
         float width = DetailsOptionWidth(row.Width);
-        return new(row.X + row.Width - width + 6, row.MarkerY - 15, width - 6, 30);
+        return new(row.X + row.Width - width + 6, row.Y, width - 6, row.Layout.GetLine(0).Height);
     }
+
+    private static bool OverSummary(Row row, Point? point) => point is { } p &&
+        new Rect(row.X - SummaryMarkerWidth, row.Y, row.Width + SummaryMarkerWidth, row.Height).Contains(p);
+
+    private void HoverDetails(Point? point)
+    {
+        // 스크롤하거나 문서를 편집해도 현재 포인터 아래의 제목에만 설정을 표시한다.
+        var previous = detailsPointer;
+        detailsPointer = point;
+        if (summaries.Count == 0) return;
+        EnsureRows();
+        foreach (int i in summaries)
+        {
+            if (OverSummary(rows[i], previous) == OverSummary(rows[i], point)) continue;
+            InvalidateVisual();
+            break;
+        }
+    }
+
+    private bool ShowDetailsOption(Row row) => OverSummary(row, detailsPointer) ||
+        IsFocused && !Editor.HasSelection && Editor.Caret >= row.Start && Editor.Caret <= row.Start + row.Block.Length;
 
     private int? DetailsOptionAt(Point point)
     {
         EnsureRows();
         if (!viewport.Contains(point)) return null;
-        foreach (var (start, _) in sections)
-            if (DetailsOption(rows[start]).Contains(point)) return start;
+        foreach (int i in summaries)
+        {
+            var row = rows[i];
+            if (row.Y > point.Y) break;
+            if (row.Bottom < point.Y) continue;
+            if (DetailsOption(row).Contains(point) && ShowDetailsOption(row)) return i;
+        }
         return null;
     }
 
     private void DrawDetails()
     {
-        foreach (var (start, end) in sections)
+        foreach (int i in summaries)
         {
-            var row = rows[start];
-            float x = row.X - SummaryPadding, bottom = rows[end - 1].OuterBottom;
-            if (row.OuterTop > viewport.Bottom || bottom < viewport.Top) continue;
-            if (end > start + 1)
-                Fill(new(x + 7, row.OuterBottom, 2, bottom - row.OuterBottom), C("D9E8E5"));
-            Round(new(x, row.OuterTop, row.Width + 2 * SummaryPadding, row.OuterBottom - row.OuterTop), 6, C("F1F7F6"));
+            var row = rows[i];
+            if (row.Y > viewport.Bottom) break;
+            if (row.Bottom < viewport.Top) continue;
+            dc.Save();
+            dc.Translate(row.X - SummaryMarkerWidth, row.MarkerY);
+            dc.FillPath(SummaryMarker, row.Block.Quoted ? MutedInk : BodyInk);
+            dc.Restore();
             var box = DetailsOption(row);
-            bool open = row.Block.Details!.Open;
-            CheckBox(new(box.X, box.Center.Y - 9, 18, 18), open);
-            if (box.Width > 30)
-                Label(box.Width > 100 ? "GitHub 기본 펼침" : "기본 펼침", box.X + 25, box.Center.Y, 13, open ? Accent : MutedInk);
             if (row.Block.Length == 0)
             {
                 using var clip = Clip(new(row.X, row.Y, box.X - row.X - 5, row.Height));
                 Label("접기 제목", row.X + 3, row.MarkerY, 16, C("839B96"));
             }
+            if (!ShowDetailsOption(row)) continue;
+            bool open = row.Block.Details!.Open;
+            CheckBox(new(box.X, box.Center.Y - 9, 18, 18), open);
+            if (box.Width > 30)
+                Label(box.Width > 100 ? "GitHub 기본 펼침" : "기본 펼침", box.X + 25, box.Center.Y, 13, open ? Accent : MutedInk);
         }
     }
 }

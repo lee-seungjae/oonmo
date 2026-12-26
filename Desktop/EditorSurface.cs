@@ -56,7 +56,7 @@ public sealed partial class EditorSurface
         ClipToBounds = true, TextInputClient = ime,
         OnPointerDown = OnPointerPressed, OnPointerUp = OnPointerReleased, OnPointerMove = OnPointerMoved,
         OnPointerCancel = _ => CancelPointer(),
-        OnPointerLeave = _ => { ShowLinkHint(null); HoverCopy(null); },
+        OnPointerLeave = _ => { ShowLinkHint(null); HoverCopy(null); HoverDetails(null); },
         OnKeyDown = OnKeyDown, OnDragOver = DragImages, OnDrop = DropImages,
         OnFocus = _ => InvalidateVisual(),
         OnBlur = _ =>
@@ -269,8 +269,9 @@ public sealed partial class EditorSurface
         EnsureRows();
         if (e.Button is PointerButtons.Left or PointerButtons.Right && FrontPressed(e)) return;
         if (e.Button != PointerButtons.Left) return;
-        if (BeginSlide(Local(e.Position), e.PointerId)) { e.PreventDefault(); return; }
-        if (CopyButtonAt(Local(e.Position)) is int code)
+        var point = Local(e.Position);
+        if (BeginSlide(point, e.PointerId)) { e.PreventDefault(); return; }
+        if (CopyButtonAt(point) is int code)
         {
             pressedCopy = code;
             pressedPointer = e.PointerId;
@@ -278,11 +279,12 @@ public sealed partial class EditorSurface
             e.PreventDefault();
             return;
         }
+        // 포커스를 얻으면서 나타난 설정은 다음 클릭부터 동작한다.
+        var details = DetailsOptionAt(point);
         CountPress(e);
         Focus();
         ime.Finish();
         preferredX = null;
-        var point = Local(e.Position);
         if (e.Modifiers == KeyModifiers.None && BeginResize(point))
         {
             pressedPointer = e.PointerId;
@@ -300,7 +302,7 @@ public sealed partial class EditorSurface
         }
         pressedPointer = e.PointerId;
         pressedTask = TaskAt(point);
-        pressedDetails = DetailsOptionAt(point);
+        pressedDetails = details;
         pressedLink = CommandModifier(e.Modifiers) ? LinkAt(point) : null;
         if (pressedTask == null && pressedDetails == null && pressedLink == null)
         {
@@ -342,6 +344,7 @@ public sealed partial class EditorSurface
     private void OnPointerMoved(PointerEvent e)
     {
         var point = Local(e.Position);
+        HoverDetails(point);
         if (slider is { } slide && pressedPointer == e.PointerId)
         {
             Slide(slide.Pan, slide.Offset + (point.X - slide.Start) * slide.Pan.Maximum / slide.Pan.Travel);

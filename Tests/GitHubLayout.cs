@@ -44,6 +44,23 @@ static class GitHubLayout
         CheckLineHeight(2, "한글과 영문 혼합");
         CheckLineHeight(3, "한글 인용문");
         CheckLineHeight(4, "혼합 문장 100줄 평균", 100);
+
+        open("앞 문단\n\n" + Details.Example + "\n\n뒤 문단");
+        CheckLineHeight(1, "접기 제목");
+        Near(Box(1).Left - Box(0).Left, 16, "접기 제목에만 펼침 표시 자리 확보");
+        Near(Box(2).Top - Box(1).Bottom, 16, "접기 제목과 첫 문단 간격");
+        Near(Box(2).Left, Box(0).Left, "접기 안팎의 본문 왼쪽 정렬");
+        Near(Box(3).Left - Box(0).Left, 32, "접기 안에서도 글머리 들여쓰기만 적용");
+        Eq(EditorSurface.StyleFor(view.Editor.Doc.Blocks[1], default).FontWeight,
+            EditorSurface.StyleFor(view.Editor.Doc.Blocks[0], default).FontWeight, "접기 제목은 일반 본문 굵기");
+        using (var frame = window.Capture())
+        {
+            var origin = ToWindow(view, new Point(Box(0).Left, Box(1).Center.Y));
+            float scale = (float)window.Native.RenderScale;
+            float Red(float x, float y) => frame.GetPixel((int)((origin.X + x) * scale), (int)((origin.Y + y) * scale)).R;
+            Eq(Red(2, -3) < 0.5f && Red(5, 2) < 0.5f && Red(2, 2) > 0.95f, true, "펼쳐진 상태를 표시하는 아래쪽 삼각형");
+            Eq(Red(300, 0) > 0.99f && Red(7, 20) > 0.99f, true, "접기 제목 배경과 본문 사이 여백을 흰색으로 유지");
+        }
         window.Resize(original);
     }
 

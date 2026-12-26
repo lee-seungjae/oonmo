@@ -125,7 +125,33 @@ internal static class SlashMenuTests
         }
         var title = w.Surface.GetBlockBounds(0);
         var firstBody = w.Surface.GetBlockBounds(1);
-        Eq(firstBody.Top > title.Bottom && firstBody.Left > title.Left, true, "기본 접힘 문서도 본문을 펼쳐 제목 아래에 배치");
+        bool OptionVisible()
+        {
+            using var frame = w.Capture();
+            var p = ToWindow(w.Surface, new Point(title.Right - 145, title.Center.Y));
+            float scale = (float)w.Native.RenderScale;
+            for (int x = 0; x < 30; x++)
+                if (frame.GetPixel((int)((p.X + x) * scale), (int)(p.Y * scale)).R < 0.8f) return true;
+            return false;
+        }
+        editor.Move(editor.Doc.Start(1));
+        w.MouseMove(ToWindow(w.Surface, firstBody.Center));
+        Eq(OptionVisible(), false, "본문을 편집할 때는 기본 펼침 설정 숨김");
+        w.MouseMove(ToWindow(w.Surface, new Point(title.Left - 10, title.Center.Y)));
+        Eq(OptionVisible(), true, "펼침 표시 위에 마우스를 올리면 설정 표시");
+        w.MouseMove(ToWindow(w.Surface, firstBody.Center));
+        Eq(OptionVisible(), false, "제목에서 마우스가 벗어나면 설정 숨김");
+        editor.Move(0);
+        Eq(OptionVisible(), true, "마우스가 본문에 있어도 제목에 캐럿이 있으면 설정 표시");
+        editor.Move(editor.Doc.Start(1));
+        Eq((OptionVisible(), model.Dirty, w.Surface.GetBlockBounds(1)), (false, false, firstBody),
+            "설정을 표시하거나 숨겨도 문서와 본문 위치 유지");
+        var hidden = ToWindow(w.Surface, new Point(title.Right - 65, title.Center.Y));
+        w.MouseDown(hidden);
+        w.MouseUp(hidden);
+        Eq((editor.Row, model.Dirty, Markdown.Write(editor.Doc)), (0, false, Details.Example),
+            "마우스 이동 없이 숨은 설정 위치를 누르면 제목에 캐럿만 이동");
+        editor.Move(editor.Doc.Start(1));
         Press(new Point(title.Right - 65, title.Center.Y));
         Eq((model.Dirty, editor.Doc.Blocks[0].Details?.Open, w.Surface.GetBlockBounds(1)), (true, (bool?)true, firstBody),
             "제목 옆 기본 펼침 설정은 파일만 변경하고 화면의 본문 배치를 유지");
@@ -142,6 +168,11 @@ internal static class SlashMenuTests
         title = w.Surface.GetBlockBounds(0);
         Eq(title.Height > 60, true, "좁은 창에서 긴 제목을 여러 줄로 배치");
         var label = w.Surface.GetTextBounds(0, 1);
+        editor.Move(editor.Doc.Start(1));
+        w.MouseMove(ToWindow(w.Surface, w.Surface.GetBlockBounds(1).Center));
+        var beforeHover = w.Surface.GetBlockBounds(0);
+        w.MouseMove(ToWindow(w.Surface, title.Center));
+        Eq(w.Surface.GetBlockBounds(0), beforeHover, "기본 펼침 설정을 표시해도 긴 제목의 줄바꿈 유지");
         Press(new Point(title.Right - 65, label.Center.Y));
         Eq(editor.Doc.Blocks[0].Details?.Open, (bool?)true, "자동 줄바꿈 뒤에도 설정은 제목 첫 줄에 유지");
         w.Native.SetClientSize(originalSize);
