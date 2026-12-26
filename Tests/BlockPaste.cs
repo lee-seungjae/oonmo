@@ -17,6 +17,7 @@ static class BlockPaste
     public static void Run()
     {
         UnclosedFences();
+        IndentedCodeAfterList();
         ClipboardLineEndings();
         ParagraphBoundaries();
         TableBoundaries();
@@ -193,6 +194,51 @@ static class BlockPaste
         catch (InvalidDataException ex) { rejected = ex.Message.Contains("9자리"); }
         Eq((rejected, atLimit.Doc, atLimit.Caret, atLimit.CanUndo), (true, limit, 1, false),
             "분리한 목록의 시작 번호가 10자리면 제한을 안내하고 문서와 편집 상태 유지");
+    }
+
+    private static void IndentedCodeAfterList()
+    {
+        foreach (var (head, clip, expected) in new[]
+        {
+            ("1. 첫째\n2. 둘째", "    코드 하나\n    코드 둘", "```\n코드 하나\n코드 둘\n```"),
+            ("- 항목", "\t코드", "```\n코드\n```"),
+            ("- [x] 완료", "     코드", "```\n 코드\n```"),
+            ("- 첫째\n\n- 둘째", "    - 목록", "```\n- 목록\n```"),
+            ("- 부모\n  - 자식", "        깊게\n\n    끝", "```\n    깊게\n\n끝\n```"),
+            ("- 항목\n\n  후속", "    ```\n    코드", "````\n```\n코드\n````"),
+            ("- 항목\n  > 인용", "    코드", "```\n코드\n```"),
+            ("- - 자식", "    코드", "```\n코드\n```"),
+            ("100. 항목", "     코드", "```\n 코드\n```"),
+            ("100. 항목", "    코드", "    코드"),
+            ("100. 항목\n     - 자식", "    코드", "    코드"),
+            ("-    항목", "    코드", "    코드"),
+            ("-", "    코드", "    코드"),
+            ("> - 항목", "    코드", "    코드"),
+            ("- 항목", "~~~cs\n코드\n~~~", "~~~cs\n코드\n~~~")
+        })
+        foreach (string tail in new[] { "본문", "# 제목", "제목\n===" })
+        {
+            var original = Markdown.ReadFile(head + "\n\n" + tail);
+            var editor = new Editor(original);
+            editor.Move(original.Start(original.Blocks.Count - 1));
+            editor.Paste(clip);
+            Check(editor, head + "\n\n" + expected + "\n\n" + tail);
+            editor.Undo();
+            Eq(editor.Doc, original, "목록 뒤 코드 붙여넣기 취소");
+        }
+
+        var delete = new Editor(Markdown.ReadFile("- 항목\n\n사이\n\n    코드 하나\n    코드 둘\n\n본문"));
+        delete.Select(delete.Doc.Start(1), delete.Doc.Start(2));
+        delete.Delete(false);
+        Check(delete, "- 항목\n\n```\n코드 하나\n코드 둘\n```\n\n본문");
+        delete.Select(delete.Doc.Start(1), delete.Doc.Start(2) - 1);
+        delete.SetSourceMode(true);
+        Eq(delete.SelectedText, "코드 하나\n코드 둘", "소스 모드로 바꿀 때 보충한 펜스는 선택에서 제외");
+
+        var nested = new Editor(Markdown.ReadFile("- 부모\n  - 자식\n\n  사이\n\n      코드\n\n  끝"));
+        nested.Select(nested.Doc.Start(2), nested.Doc.Start(3));
+        nested.Delete(false);
+        Check(nested, "- 부모\n  - 자식\n\n  ```\n  코드\n  ```\n\n  끝");
     }
 
     private static void UnclosedFences()

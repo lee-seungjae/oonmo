@@ -688,25 +688,21 @@ public static partial class Markdown
 
     // 빈 글머리는 빈 줄에서 끝나지만 글자를 넣으면 뒤의 들여쓴 블록까지 포함할 수 있다.
     // 실제 자식은 건드리지 않고 다음 블록이 항목 밖에 남는 데 필요한 만큼만 띄운다.
-    private static (Block Item, Block Next) SeparateFilledItem(Block item, Block next)
+    private static Block SeparateFilledItem(Block item, Block next)
     {
         if (!item.IsList || item.Source != null || item.Length == 0 || item.Margins.IsEmpty)
-            return (item, next);
+            return item;
         string first = item.Margins[0];
         var marker = LastListMarker.Match(first);
-        if (!marker.Success) return (item, next);
+        if (!marker.Success) return item;
         var gap = marker.Groups["gap"];
         var outer = first.AsSpan(0, marker.Index);
         // 번호나 종류까지 바꾼 항목은 저장할 기호의 폭을 쓴다. 반복 번호 원문은 실제 폭을 유지한다.
         int markerWidth = item.OriginalPrefix == Prefixes(item).First ? gap.Index - marker.Index :
             item.Marker is { Ordered: true } ordered ? OrderedMarker(ordered).Length : 1;
         int needed = RequiredItemGap(next, item.ItemLevel, outer, markerWidth);
-        // 글머리 뒤에 다섯 칸 이상을 쓰면 항목 자체가 코드가 된다.
-        if (needed > 4 && next.IndentedCode)
-        {
-            next = next with { Source = null };
-            needed = 1;
-        }
+        // 다섯 칸부터는 항목 자체가 코드가 되므로 다음 코드를 쓸 때 펜스로 구분한다.
+        if (needed > 4 && next.IndentedCode) needed = 1;
         int start = Columns(outer) + markerWidth;
         int width = Columns(gap.ValueSpan, start) - start;
         if (needed <= 4 && (width < needed || width > 4))
@@ -714,7 +710,7 @@ public static partial class Markdown
             string margin = first[..gap.Index] + new string(' ', Math.Max(1, needed)) + first[(gap.Index + gap.Length)..];
             item = item with { Margins = item.Margins.SetItem(0, margin) };
         }
-        return (item, next);
+        return item;
     }
 
     // 바깥 경로가 같으면 항목 종류나 번호가 바뀌어도 글머리 앞뒤의 공백을 이어받는다.
@@ -880,19 +876,40 @@ public static partial class Markdown
         return line.Trim(" \t").IsEmpty;
     }
 
-    // 목록과 인용이 바뀌면 원래의 들여쓰기 폭을 재사용할 수 없다. 두 코드 블록이
-    // 이웃하게 된 경우에도 빈 줄만으로는 구분되지 않으므로 뒤쪽에 펜스를 쓴다.
-    internal static Block ForWriting(Document doc, int index)
+    // 빈 줄이 있어도 코드가 앞 항목의 본문 열에 닿으면 목록에 속한다. 하위 목록이나
+    // 인용에서 여러 단계를 한꺼번에 빠져나올 때는 가장 바깥쪽에서 닫히는 목록을 본다.
+    private static bool ContinuesList(Block previous, Block code, List<int> widths)
+    {
+        int level = code.Path.Length;
+        if (previous.Path.Length <= level || previous.Path[level].Kind != ContainerKind.List) return false;
+        // 글머리만 있는 항목은 빈 줄에서 끝난다.
+        if (previous.ItemLevel == level + 1 && previous.Kind is Kind.Bullet or Kind.Number &&
+            !HasItemContent(previous)) return false;
+
+        // 코드 본문에는 들여쓰기 네 칸을 제외한 나머지 공백만 들어 있다.
+        int width = widths[code.Markers.Length];
+        if (width <= 4) return true;
+        ListIndentLength(code.Text, width - 4, out int indent, Columns(code.Margins[0]) + 4);
+        return indent + 4 >= width;
+    }
+
+    // 목록과 인용이 바뀌거나 빈 줄만으로 앞 블록과 구분되지 않으면 펜스를 쓴다.
+    private static Block ForWriting(Document doc, int index, List<int> widths)
     {
         var b = doc.Blocks[index];
         if (b.IsList && index + 1 < doc.Blocks.Count)
-            b = SeparateFilledItem(b, doc.Blocks[index + 1]).Item;
+            b = SeparateFilledItem(b, doc.Blocks[index + 1]);
         if (!b.IndentedCode || b.Source == null) return b;
-        if (b.Margins.IsEmpty || b.OriginalPrefix != (b.Path.IsEmpty ? null : Prefixes(b).First) ||
-            index > 0 && b.Path.Shared() == b.Path.Length &&
-            doc.Blocks[index - 1] is { IndentedCode: true, Source: not null } prev && prev.Path.Length == b.Path.Length)
+        if (b.Margins.IsEmpty || b.OriginalPrefix != (b.Path.IsEmpty ? null : Prefixes(b).First))
             return b with { Source = null };
-        return index > 0 ? SeparateFilledItem(doc.Blocks[index - 1], b).Next : b;
+        if (index > 0 && b.Path.Shared() == b.Path.Length)
+        {
+            var prev = doc.Blocks[index - 1];
+            if (prev is { IndentedCode: true, Source: not null } && prev.Path.Length == b.Path.Length ||
+                ContinuesList(prev, b, widths))
+                return b with { Source = null };
+        }
+        return b;
     }
 
     // 코드 마지막의 빈 줄도 본문이다. 블록 사이의 개행을 붙이기 전에 펜스를 닫는다.
@@ -928,7 +945,9 @@ public static partial class Markdown
 
     public static string Write(Document doc) => WriteSource(CloseFences(doc));
 
-    public static string WriteSource(Document doc)
+    public static string WriteSource(Document doc) => WriteSource(doc, null);
+
+    internal static string WriteSource(Document doc, HashSet<int>? addedFences)
     {
         if (doc.IsSource) return string.Concat(doc.Blocks.Select(b => b.Text + b.Eol));
         if (doc.Verbatim != null) return doc.Verbatim;
@@ -952,7 +971,8 @@ public static partial class Markdown
                 placeholder |= definitionGap.Placeholder;
             }
             if (i == doc.Blocks.Count) break;
-            var block = ForWriting(doc, i);
+            var block = ForWriting(doc, i, widths);
+            if (block.IndentedCode && block.Source == null && doc.Blocks[i].Source != null) addedFences?.Add(i);
             if (placeholder && block is { Leaf: Kind.Body, Length: 0, Source: "" })
             {
                 if (block.StartsItem) MeasureItems(block, Prefixes(block).First, widths);

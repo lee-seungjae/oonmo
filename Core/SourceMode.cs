@@ -34,7 +34,7 @@ public sealed partial class Editor
     private SourceView ViewOf(Document doc)
     {
         if (views.TryGetValue(doc, out var view)) return view;
-        view = doc.IsSource ? new(ParseSource(doc), doc) : new(doc, ShowSource(doc));
+        view = doc.IsSource ? new(ParseSource(doc), doc) : ShowSource(doc);
         views.Add(view.Body, view);
         views.Add(view.Source, view);
         return view;
@@ -49,7 +49,7 @@ public sealed partial class Editor
     }
 
     // 화면의 UTF-16 위치는 개행 한 칸으로 통일하되 각 줄에 실제 줄 끝을 보관한다.
-    private static Document ShowSource(Document body)
+    private static SourceView ShowSource(Document body)
     {
         var images = new Dictionary<string, DocumentImage>(StringComparer.Ordinal);
         // 새 이미지가 먼저 나와도 기존 파일의 경로를 임시 이름으로 사용하지 않는다.
@@ -76,9 +76,11 @@ public sealed partial class Editor
             }
         }
         var prepared = blocks.ToImmutable();
+        // 실제로 저장한 글머리 폭에 따라 보충한 펜스를 위치 계산에서도 그대로 반영한다.
+        var addedFences = new HashSet<int>();
         string raw = Markdown.WriteSource(ReferenceEquals(prepared, body.Blocks) ? body :
-            body.WithBlocks(prepared));
-        return Document.SourceLines(SplitSource(raw, ""), body.NewLine, [.. images.Values]);
+            body.WithBlocks(prepared), addedFences);
+        return new(body, Document.SourceLines(SplitSource(raw, ""), body.NewLine, [.. images.Values]), addedFences);
     }
 
     private static ImmutableList<Block> SplitSource(string raw, string finalEol)
@@ -131,7 +133,7 @@ public sealed partial class Editor
         return new(next, pos, pos);
     }
 
-    private sealed class SourceView(Document body, Document source)
+    private sealed class SourceView(Document body, Document source, HashSet<int>? addedFences = null)
     {
         public Document Body => body;
         public Document Source => source;
@@ -170,7 +172,7 @@ public sealed partial class Editor
                     int index = raw.IndexOf(gap, at, StringComparison.Ordinal);
                     if (index >= 0) at = index + gap.Length;
                 }
-                var block = Markdown.ForWriting(body, i);
+                var block = body.Blocks[i];
                 // 문단 사이의 빈 줄 다음에 언어 이름이 있는 펜스가 와도 코드 본문부터 찾는다.
                 while (at < raw.Length && raw[at] == '\n') at++;
                 string margin = block.Margins.IsEmpty ? "" : block.Margins[0];
@@ -182,7 +184,7 @@ public sealed partial class Editor
                     if (raw.AsSpan(at).StartsWith(margin, StringComparison.Ordinal)) at += content;
                     margin = margin[content..];
                 }
-                if (block is { Kind: Kind.Code, IndentedCode: true, Source: not null })
+                if (block is { Kind: Kind.Code, IndentedCode: true, Source: not null } && addedFences?.Contains(i) != true)
                 {
                     // 코드 안의 공백을 바깥 들여쓰기와 구분하려고 각 줄의 끝에서부터 맞춘다.
                     int first = block.Source.AsSpan().IndexOfAny('\r', '\n');
