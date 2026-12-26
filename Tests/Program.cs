@@ -380,6 +380,33 @@ RunDesktop((lifetime, window) =>
     Key(PhysicalKey.ArrowDown);
     Eq(workspace.Editor.Row, 2, "down leaves empty paragraph");
 
+    Open("가나다라");
+    foreach (bool source in new[] { false, true })
+    {
+        if (source) Key(PhysicalKey.Slash, ctrl);
+        var mode = source ? "소스" : "본문";
+        Eq(workspace.Editor.SourceMode, source, $"{mode} 모드에서 방향키 검사");
+        foreach (var (arrow, edge) in new[] { (PhysicalKey.ArrowUp, 0), (PhysicalKey.ArrowDown, 4) })
+        {
+            workspace.Editor.Move(2);
+            Key(arrow);
+            Eq((workspace.Editor.Anchor, workspace.Editor.Caret), (edge, edge), $"{mode} 한 줄 문서에서 {arrow}");
+            workspace.Editor.Move(2);
+            Key(arrow, KeyModifiers.Shift);
+            Eq((workspace.Editor.Anchor, workspace.Editor.Caret), (2, edge), $"{mode} 한 줄 문서에서 Shift+{arrow}");
+        }
+    }
+    Key(PhysicalKey.Slash, ctrl);
+
+    Open("| 분류 | 제목 |\n| --- | --- |\n| 본문 | 내용 |");
+    var tableEditor = workspace.Editor;
+    tableEditor.Move(tableEditor.Doc.Start(1) + 1);
+    Key(PhysicalKey.ArrowUp);
+    Eq(tableEditor.Caret, tableEditor.Doc.Start(1), "문서 첫 행에서 ↑로 현재 셀 맨 앞으로 이동");
+    tableEditor.Move(tableEditor.Doc.Start(2) + 1);
+    Key(PhysicalKey.ArrowDown);
+    Eq(tableEditor.Caret, tableEditor.Doc.Start(2) + 2, "문서 마지막 행에서 ↓로 현재 셀 끝으로 이동");
+
     void Wheel(double steps) => window.Wheel(new Point(500, 400), (float)(-steps * 48));
     string navigation = "# 제목\n본문\n\n&nbsp;\n\n&nbsp;\n\n다음 문단\n\n" + string.Join("\n\n", Enumerable.Repeat("긴 문서", 40));
     Open(navigation);
@@ -759,6 +786,9 @@ RunDesktop((lifetime, window) =>
     // 자동 줄바꿈 경계에서는 앞줄 끝과 다음 줄 시작의 문서 위치가 같을 수 있다.
     Open(new string('가', 150));
     Key(PhysicalKey.End);
+    Key(PhysicalKey.ArrowUp);
+    Eq(workspace.Editor.Caret, 0, "자동 줄바꿈된 첫 줄 끝에서 ↑로 맨 앞으로 이동");
+    Key(PhysicalKey.End);
     var wrapOffset = workspace.Editor.Caret;
     var firstEnd = ime.GetCaretRect();
     var nextStart = workspace.GetTextBounds(wrapOffset, 1);
@@ -766,6 +796,10 @@ RunDesktop((lifetime, window) =>
     ClickAt(InEditor(new Point(nextStart.X + 1, nextStart.Center.Y)));
     Eq(workspace.Editor.Caret, wrapOffset, "visual move preserves wrap offset");
     Eq(ime.GetCaretRect().Y > firstEnd.Y && window.Ime.StateChangedCount > moved, true, "new visual caret position reported to IME");
+    Key(PhysicalKey.End, ctrl);
+    Key(PhysicalKey.Home);
+    Key(PhysicalKey.ArrowDown);
+    Eq(workspace.Editor.Caret, workspace.Length, "자동 줄바꿈된 마지막 줄 시작에서 ↓로 맨 끝으로 이동");
 
     // 줄 배치 캐시를 유지할 때와 비울 때 같은 편집 과정을 재생한다.
     var baseline = Replay(false).ToArray();

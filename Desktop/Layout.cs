@@ -542,7 +542,11 @@ public sealed partial class EditorSurface
         if (row.Figure != null || line < 0 || line >= row.Layout.LineCount)
         {
             index = AdjacentRow(index, step, x);
-            if (index < 0 || index >= rows.Count) return;
+            if (index < 0 || index >= rows.Count)
+            {
+                MoveToEdge(end: down, document: false, extend);
+                return;
+            }
             row = rows[index];
             line = down ? 0 : row.Layout.LineCount - 1;
         }
