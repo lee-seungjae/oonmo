@@ -499,9 +499,23 @@ RunDesktop((lifetime, window) =>
     Key(PhysicalKey.KeyZ, ctrl);
     Eq(workspace.Editor.Doc.Text, "abcd", "코드 블록 붙여넣기 취소");
 
+    Open("> [가][r]\n>\n> [r]: /q\n\n본문");
+    ime.Selection = new TextInputRange(workspace.Editor.Doc.Start(2), workspace.Editor.Doc.Start(2));
+    Key(PhysicalKey.Backspace);
+    Eq(workspace.Editor.Doc.Text, "가\n[r]: /q\n본문", "인용 안 정의를 본문과 합치지 않음");
+    int addressEnd = workspace.Editor.Doc.Start(2) - 1;
+    ime.Selection = new TextInputRange(addressEnd - 1, addressEnd);
+    Text("새주소");
+    Eq(workspace.Editor.Doc.Blocks[0].Content.Styles[0].Link, "/q", "정의 입력 중에는 이전 주소 유지");
+    Key(PhysicalKey.KeyS, ctrl);
+    Eq(workspace.Editor.Doc.Blocks[0].Content.Styles[0].Link, "/새주소", "정의 블록을 떠나기 전 저장해도 링크 갱신");
+
     foreach (var (source, at, fragment, expected) in new[]
     {
         ("앞뒤", 1, "\t", "앞\t뒤"),
+        ("앞 뒤", 1, "[r]: /uri", "앞\n\n[r]: /uri\n\n&nbsp;뒤"),
+        ("> 앞뒤", 1, "[r]: /uri", "> 앞\n>\n> [r]: /uri\n>\n> 뒤"),
+        ("앞뒤", 1, "[가][r]\n\n[r]: /uri\n[s]: /keep", "앞[가][r]\n\n[r]: /uri\n[s]: /keep\n\n뒤"),
         ("  앞뒤  \r\n\r\n# 제목  ", 1, " 단어 ", "앞 단어 뒤\r\n\r\n# 제목  "),
         ("ab", 1, " + ", "a + b"),
         ("앞뒤", 1, "\uFFFC\u001B", "앞\uFFFD\uFFFD뒤"),

@@ -46,7 +46,6 @@ public sealed partial class Editor
         }
         var next = new Document(Doc.Blocks, Doc.NewLine, prefix)
         {
-            Definitions = Doc.Definitions,
             Verbatim = Doc.Verbatim is { } text ? prefix + text[Doc.Preamble.Length..] : null
         };
         Apply(Snapshot with { Doc = next });

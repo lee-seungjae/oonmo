@@ -258,7 +258,7 @@ public sealed partial class EditorSurface
             LineHeight = inline ? LineHeight.Multiple(IsHeading(b) ? 1.25f : 1.5f) : null,
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
-            Color = ink.Link != null ? LinkInk : b.Quoted || b.Kind == Kind.H6 ? MutedInk : BodyInk,
+            Color = ink.Link != null ? LinkInk : b.Quoted || b.Kind is Kind.H6 or Kind.Definition ? MutedInk : BodyInk,
             Decoration = ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough :
                 ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None
         };
@@ -327,7 +327,7 @@ public sealed partial class EditorSurface
             if (figures[block].Error != null)
                 builder.AddText(block.Length > 50000 ? block.Text[..1000] + "…" : block.Text);
         }
-        else if (block.Kind == Kind.Code) builder.AddText(block.Text);
+        else if (block.Kind is Kind.Code or Kind.Definition) builder.AddText(block.Text);
         else foreach (var (start, end, ink, escape) in DisplayRuns())
         {
             bool inline = ink.IsKeycap || ink.Has(Mark.Code);

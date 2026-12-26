@@ -40,6 +40,8 @@ public static class RecoveryFormat
         ImmutableArray<SourceLine> Lines, string? UnclosedFence, bool OriginalTightStart,
         ImmutableArray<PathStep> Path, ImmutableArray<string> Margins, string? OriginalPrefix,
         string? Divider, string? Extra, bool IndentedCode = false);
+    // 이전 복구본은 정의 원문을 편집 블록 사이에 따로 기록했다.
+    private sealed record DefinitionGap(int Before, string Raw, int ItemDepth = 0, bool Placeholder = false);
     private sealed record Body(string NewLine, string Preamble, Paragraph[] Blocks,
         Picture?[]? SourceImages = null, string? Verbatim = null, DefinitionGap[]? Definitions = null);
 
@@ -77,8 +79,7 @@ public static class RecoveryFormat
             b.Divider, b.Extra, b.IndentedCode)).ToArray();
         var assets = document.IsSource ? document.SourceImages.Select(SaveImage).ToArray() : null;
         using var output = archive.CreateEntry("document.json", CompressionLevel.Fastest).Open();
-        JsonSerializer.Serialize(output, new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim,
-            document.Definitions.IsEmpty ? null : [.. document.Definitions]));
+        JsonSerializer.Serialize(output, new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim));
     }
 
     private static Body Upgrade(OldBody old)
@@ -195,21 +196,16 @@ public static class RecoveryFormat
                 Margins = b.Margins, Divider = b.Divider, Extra = b.Extra
             });
         }
+        if (body.Definitions is { Length: > 0 } gaps)
+        {
+            if (body.SourceImages != null) throw new InvalidDataException();
+            RestoreDefinitions(blocks, gaps);
+        }
         var document = new Document(blocks.ToImmutable(), body.NewLine, body.Preamble);
         // 목록과 인용이 끝날 때마다 열린 펜스가 남을 수 있다. 저장 시 닫을 위치는 원문에서 구한다.
         if (body.Verbatim is { } raw && document.Blocks.Any(b => b.UnclosedFence != null) &&
             !document.Blocks.Select(b => b.UnclosedFence).SequenceEqual(Markdown.Read(raw).Blocks.Select(b => b.UnclosedFence)))
             throw new InvalidDataException();
-        if (body.Definitions != null)
-        {
-            int last = 0;
-            foreach (var gap in body.Definitions)
-            {
-                if (gap == null || gap.Before < last || gap.Before > blocks.Count) throw new InvalidDataException();
-                last = gap.Before;
-            }
-            document = document with { Definitions = [.. body.Definitions] };
-        }
         if (body.SourceImages is { } pictures)
         {
             if (body.Verbatim != null || body.Preamble != "" || document.Blocks.Any(b =>
@@ -221,6 +217,36 @@ public static class RecoveryFormat
             if (assets.DistinctBy(image => image.Target).Count() != assets.Length) throw new InvalidDataException();
             return document with { SourceImages = assets };
         }
+        if (body.Definitions is { Length: > 0 }) document = Markdown.RefreshReferences(document);
         return legacy ? Markdown.WithOriginalPrefixes(document) : document with { Verbatim = body.Verbatim };
+    }
+
+    private static void RestoreDefinitions(ImmutableList<Block>.Builder blocks, DefinitionGap[] gaps)
+    {
+        // 뒤에서부터 끼워 넣으면 앞쪽 정의가 가리키는 원래 블록 번호는 변하지 않는다.
+        int last = blocks.Count;
+        foreach (var gap in gaps.Reverse())
+        {
+            if (gap == null || gap.Before < 0 || gap.Before > last) throw new InvalidDataException();
+            int i = last = gap.Before;
+            var definition = Markdown.Read(gap.Raw).Blocks[0];
+            if (definition.Leaf != Kind.Definition)
+            {
+                // 목록 후속 줄의 들여쓰기는 단독으로 읽으면 코드가 될 수 있다.
+                definition = Markdown.Read(gap.Raw.TrimStart(' ', '\t')).Blocks[0];
+                if (definition.Leaf != Kind.Definition) throw new InvalidDataException();
+            }
+            if (gap.Placeholder && i < blocks.Count && blocks[i] is { Length: 0, Source: "" })
+                blocks.RemoveAt(i);
+            else if (gap.ItemDepth > 0 && i < blocks.Count && blocks[i].Path.Length >= gap.ItemDepth)
+            {
+                var path = blocks[i].Path;
+                blocks[i] = blocks[i] with { Path = [.. path[..gap.ItemDepth].Continued(), .. path[gap.ItemDepth..]] };
+            }
+            if (i > 0 && definition.Quoted && blocks[i - 1].Eol.Contains('>') &&
+                blocks[i - 1].Path.Continued().SequenceEqual(definition.Path.Continued()))
+                definition = definition with { Path = definition.Path.Continued() };
+            blocks.Insert(i, definition);
+        }
     }
 }

@@ -200,9 +200,11 @@ public static partial class Markdown
 
     public static Document Read(string source) => Read(source, default);
 
-    internal static Document ReadFragment(string source) => Read(source, default, false);
+    internal static Document ReadFragment(string source, Document destination) =>
+        Read(source, default, false, destination: destination);
 
-    private static Document Read(string source, ImageOffsets images, bool document = true, List<int>? fenceEnds = null)
+    private static Document Read(string source, ImageOffsets images, bool document = true, List<int>? fenceEnds = null,
+        Document? destination = null)
     {
         // 정의는 참조보다 뒤에 올 수 있다. 코드, 표, 문단 중간을 건너뛰도록 같은 블록 판정을 쓴다.
         ReferenceTable? references = null;
@@ -210,15 +212,55 @@ public static partial class Markdown
         {
             references = new();
             ReadBlocks(source, default, document, null, references, collect: true);
-            if (references.Targets.Count == 0) references = null;
         }
+        // 외부에서 사용처만 붙여넣어도 이 문서에 이미 있는 정의를 찾는다.
+        if (destination != null && source.Contains('['))
+            foreach (var block in destination.Blocks)
+                if (block.Leaf == Kind.Definition) AddDefinition(block.Text, references ??= new());
+        if (references?.Targets.Count == 0) references = null;
         return ReadBlocks(source, images, document, fenceEnds, references, collect: false);
+    }
+
+    private static Block ReadParagraph(string sourceText, Kind kind, int column, bool paragraph,
+        bool document, ImageOffsets offsets, ReferenceTable? references)
+    {
+        bool multiline = sourceText.AsSpan().ContainsAny('\r', '\n');
+        bool setext = multiline && kind is Kind.H1 or Kind.H2;
+        int end = sourceText.Length;
+        if (setext)
+        {
+            end = sourceText.AsSpan().LastIndexOfAny('\r', '\n');
+            if (end > 0 && sourceText[end - 1] == '\r') end--;
+        }
+        string text = sourceText[column..end];
+        if (!multiline && kind != Kind.Body && ClosingHashes.Match(text) is { Success: true } hashes)
+            text = text[..hashes.Index].TrimEnd(' ', '\t');
+
+        // 블록 종류를 정한 뒤 문자 참조를 풀기 전에 문단 양끝의 여백만 제외한다.
+        // 중간 줄의 공백은 강제 개행이나 링크 제목, 인라인 코드에 속할 수 있다.
+        string? original = sourceText;
+        if (document || setext)
+        {
+            string label = text.TrimStart(' ', '\t');
+            column += text.Length - label.Length;
+            text = label.TrimEnd(' ', '\t');
+        }
+        // 붙여넣은 양끝 공백은 직접 입력한 것처럼 저장할 때 보호한다.
+        else if (text is [' ' or '\t', ..] or [.., ' ' or '\t']) original = null;
+
+        var sourceMap = multiline ? new ParagraphSource(sourceText, column) : null;
+        var content = kind == Kind.Body && paragraph && IsParagraphPlaceholder(text)
+            ? Rich.Plain("") : Parse(text, default, 0, offsets.At(column), sourceMap, references);
+        // 밑줄 제목은 편집하면 한 줄짜리 # 문법으로 다시 쓴다.
+        return new(kind, content, "", original)
+        {
+            Lines = sourceMap != null && !setext && original != null ? sourceMap.Finish(content.Length) : []
+        };
     }
 
     private static Document ReadBlocks(string source, ImageOffsets images, bool document, List<int>? fenceEnds,
         ReferenceTable? references, bool collect)
     {
-        var definitions = ImmutableArray.CreateBuilder<DefinitionGap>();
         string newline = FirstNewLine(source);
         var lines = Lines.Matches(source).Where(m => m.Length > 0).Select(m => new InputLine(m)).ToArray();
         var blocks = ImmutableList.CreateBuilder<Block>();
@@ -239,15 +281,12 @@ public static partial class Markdown
         }
         int consumed = first;
 
-        // 정의 뒤에 바깥 인용이나 목록이 끝날 때 남은 빈 줄도 정의 뒤에 보관한다.
         void KeepGap(int before, int firstLine)
         {
             if (consumed >= firstLine) return;
             int stop = firstLine == lines.Length ? source.Length : lines[firstLine].Start;
             string blank = source[lines[consumed].Start..stop];
-            if (definitions.Count > 0 && definitions[^1].Before == before)
-                definitions[^1] = definitions[^1] with { Raw = definitions[^1].Raw + blank };
-            else if (before > 0)
+            if (before > 0)
                 blocks[before - 1] = blocks[before - 1] with { Eol = blocks[before - 1].Eol + blank };
         }
 
@@ -278,39 +317,6 @@ public static partial class Markdown
                 if (b.Leaf == Kind.Cell && b.Eol != "") line += line == start ? 2 : 1;
             }
             consumed = last + 1;
-        }
-
-        Block ReadParagraph(int firstLine, int lastLine, Kind kind, int column, bool paragraph)
-        {
-            string sourceText = Original(firstLine, lastLine);
-            bool multiline = firstLine != lastLine;
-            bool setext = multiline && kind is Kind.H1 or Kind.H2;
-            int end = setext ? sourceText.Length - Raw(lastLine).Length - Eol(lastLine - 1).Length : sourceText.Length;
-            string text = sourceText[column..end];
-            if (!multiline && kind != Kind.Body && ClosingHashes.Match(text) is { Success: true } hashes)
-                text = text[..hashes.Index].TrimEnd(' ', '\t');
-
-            // 블록 종류를 정한 뒤 문자 참조를 풀기 전에 문단 양끝의 여백만 제외한다.
-            // 중간 줄의 공백은 강제 개행이나 링크 제목, 인라인 코드에 속할 수 있다.
-            string? original = sourceText;
-            if (document || setext)
-            {
-                string label = text.TrimStart(' ', '\t');
-                column += text.Length - label.Length;
-                text = label.TrimEnd(' ', '\t');
-            }
-            // 붙여넣은 양끝 공백은 직접 입력한 것처럼 저장할 때 보호한다.
-            else if (text is [' ' or '\t', ..] or [.., ' ' or '\t']) original = null;
-
-            var offsets = multiline && images.Enabled ? images.ForLines(lines, firstLine, lastLine) : LineOffsets(firstLine);
-            var sourceMap = multiline ? new ParagraphSource(sourceText, column) : null;
-            var content = kind == Kind.Body && paragraph && IsParagraphPlaceholder(text)
-                ? Rich.Plain("") : Parse(text, default, 0, offsets.At(column), sourceMap, references);
-            // 밑줄 제목은 편집하면 한 줄짜리 # 문법으로 다시 쓴다.
-            return new(kind, content, "", original)
-            {
-                Lines = sourceMap != null && !setext && original != null ? sourceMap.Finish(content.Length) : []
-            };
         }
 
         int ReadRange(int begin, int end, ImmutableArray<PathStep> outer, int listIndent = 0,
@@ -426,14 +432,11 @@ public static partial class Markdown
                 if (references != null && !indented && !taskLine &&
                     (collect ? CollectDefinition(lines, i, end, references) : references.LastLine.ContainsKey(i)))
                 {
-                    int firstLine = lines[markerLine ? i - 1 : i].OpeningLine ?? (markerLine ? i - 1 : i);
-                    KeepGap(before, firstLine);
-                    i = references.LastLine[i] + 1;
-                    while (i < end && lines[i].Blank) i++;
-                    int stop = i == lines.Length ? source.Length : lines[i].Start;
-                    definitions.Add(new(before, source[lines[firstLine].Start..stop],
-                        before == initial && path.Any(s => s.Kind == ContainerKind.Item && s.IsStart) ? path.Length : 0));
-                    consumed = i;
+                    i = references.LastLine[i];
+                    string raw = Original(start, i);
+                    blocks.Add(new(Kind.Definition, Rich.Plain(raw.ReplaceLineEndings("\n")), Eol(i), raw));
+                    Finish(before, start, i, path, markerLine);
+                    i++;
                     continue;
                 }
                 var fence = Fence.Match(head);
@@ -503,20 +506,16 @@ public static partial class Markdown
                     bool paragraph = path.IsEmpty || path[^1].Kind == ContainerKind.Item &&
                         (!path[^1].IsStart || end - begin > 1) ||
                         path[^1].Kind == ContainerKind.Quote && end - begin > 1;
-                    block = collect ? new(kind, Rich.Plain(""), "") : ReadParagraph(start, i, kind, m.Length, paragraph);
+                    var offsets = start != i && images.Enabled ? images.ForLines(lines, start, i) : LineOffsets(start);
+                    block = collect ? new(kind, Rich.Plain(""), "") :
+                        ReadParagraph(Original(start, i), kind, m.Length, paragraph, document, offsets, references);
                 }
                 if (block.Leaf is Kind.Code or Kind.Rule) block = block with { Source = Original(start, i) };
                 blocks.Add(block with { Eol = Eol(i) });
                 Finish(before, start, i, path, markerLine);
                 i++;
             }
-            if (blocks.Count == initial && definitions.Count > 0 && definitions[^1].Before == initial && consumed > begin)
-            {
-                // 정의만 들어 있던 인용 또는 항목의 바깥 구조와 편집 위치는 남긴다.
-                definitions[^1] = definitions[^1] with { Placeholder = true };
-                blocks.Add(new Block(Kind.Body, Rich.Plain(""), "", "") { Path = outer });
-            }
-            else if (blocks.Count == initial)
+            if (blocks.Count == initial)
             {
                 blocks.Add(new(Kind.Body, Rich.Plain(""), Eol(begin), ""));
                 Finish(initial, begin, begin, outer);
@@ -527,7 +526,7 @@ public static partial class Markdown
         if (first < lines.Length) ReadRange(first, lines.Length, []);
         if (blocks.Count == 0) blocks.Add(new(Kind.Body, Rich.Plain(""), "", ""));
         else KeepGap(blocks.Count, lines.Length);
-        return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble)) with { Definitions = definitions.ToImmutable() };
+        return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble));
     }
 
     // 문단을 끊고 새 목록을 시작하려면 첫 항목에 내용이 있고 번호가 1이어야 한다.
@@ -936,7 +935,6 @@ public static partial class Markdown
         }
         return new Document(blocks.ToImmutable(), doc.NewLine, doc.Preamble)
         {
-            Definitions = doc.Definitions,
             Verbatim = raw == null ? null : output.Append(raw, cursor, raw.Length - cursor).ToString()
         };
     }
@@ -955,30 +953,10 @@ public static partial class Markdown
             (doc.Blocks.Count > 1 || doc.Blocks[0].Kind != Kind.Body || doc.Text.Length != 0))
             output.Append(doc.NewLine);
         var widths = new List<int>();
-        int definition = 0;
-        for (int i = 0; i <= doc.Blocks.Count; i++)
+        for (int i = 0; i < doc.Blocks.Count; i++)
         {
-            int itemDepth = 0, firstDefinition = definition;
-            bool placeholder = false;
-            while (definition < doc.Definitions.Length && doc.Definitions[definition].Before <= i)
-            {
-                var definitionGap = doc.Definitions[definition++];
-                if (output.Length > 0 && output[^1] is not ('\n' or '\r')) output.Append(doc.NewLine);
-                output.Append(definitionGap.Raw);
-                itemDepth = Math.Max(itemDepth, definitionGap.ItemDepth);
-                placeholder |= definitionGap.Placeholder;
-            }
-            if (i == doc.Blocks.Count) break;
             var block = ForWriting(doc, i, widths);
             if (block.IndentedCode && block.Source == null && doc.Blocks[i].Source != null) addedFences?.Add(i);
-            if (placeholder && block is { Leaf: Kind.Body, Length: 0, Source: "" })
-            {
-                if (block.StartsItem) MeasureItems(block, Prefixes(block).First, widths);
-                output.Append(block.Eol);
-                continue;
-            }
-            if (definition != firstDefinition && output.Length > 0 && output[^1] is not ('\n' or '\r'))
-                output.Append(doc.NewLine);
             string value;
             if (block.Cell != null)
             {
@@ -1005,24 +983,8 @@ public static partial class Markdown
             bool last = i == doc.Blocks.Count - 1;
             if (!last && block.Source != null && block.UnclosedFence is { } fence)
                 value += doc.NewLine + fence;
-            if (itemDepth > 0 && itemDepth <= block.Path.Length && block.StartsItem)
-            {
-                // 글머리가 정의 줄에 이미 들어 있으므로 뒤 문단에는 이어지는 들여쓰기만 쓴다.
-                MeasureItems(block, Prefixes(block).First, widths);
-                block = block with { Path = [.. block.Path[..itemDepth].Continued(), .. block.Path[itemDepth..]] };
-            }
             WriteMargins(output, block, value, widths, doc, i, replacements);
             var left = doc.Blocks[i];
-            if (definition < doc.Definitions.Length && doc.Definitions[definition].Before == i + 1)
-            {
-                string before = left.Eol;
-                if (before == "") before = doc.NewLine;
-                if (before is "\n" or "\r\n" or "\r" && left.Leaf == Kind.Body &&
-                    doc.Definitions[definition].Raw.TrimStart(' ', '\t').StartsWith('['))
-                    before += before;
-                output.Append(before);
-                continue;
-            }
             if (last) { output.Append(left.Eol); continue; }
             var right = doc.Blocks[i + 1];
             string gap = left.Eol.Length == 0 ? doc.NewLine : left.Eol;
@@ -1093,6 +1055,9 @@ public static partial class Markdown
     {
         // 앞 인용의 빈 줄이 이미 문단을 끝냈으면 바깥 목록을 넓힐 필요가 없다.
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
+        // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.
+        if (right.Leaf == Kind.Definition && right.Path.Shared() == right.Path.Length &&
+            (left.Leaf == Kind.Body || left.Cell != null)) return true;
         if (left.Leaf == Kind.Body && right is { IndentedCode: true, Source: not null } &&
             right.Path.Shared() == right.Path.Length) return true;
         // 원문을 유지한 밑줄 제목은 첫 줄이 일반 문단처럼 시작한다. 편집한 제목은 # 기호로 저장한다.
@@ -1163,6 +1128,7 @@ public static partial class Markdown
             };
         }
         if (b.Source is { } source) return source;
+        if (b.Leaf == Kind.Definition) return b.Text.ReplaceLineEndings(nl);
         if (b.Leaf == Kind.Code)
         {
             // 정보 문자열에 백틱이 있으면 물결표 펜스를 쓴다. 첫 물결표가 펜스에 붙지 않게 구분한다.

@@ -120,8 +120,43 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
     }
 
-    public void Select(int anchor, int caret, bool? includeTargetTable = null) =>
-        Snapshot = Selection(Doc, anchor, caret, includeTargetTable);
+    public void Select(int anchor, int caret, bool? includeTargetTable = null)
+    {
+        var next = Selection(Doc, anchor, caret, includeTargetTable);
+        if (Composition == null && Current is { Leaf: Kind.Definition, Source: null } &&
+            Doc.Locate(next.Caret).Index != Row)
+            next = RefreshReferences(next);
+        Snapshot = next;
+    }
+
+    public void CommitDefinition()
+    {
+        if (Composition == null && Current is { Leaf: Kind.Definition, Source: null })
+            Snapshot = RefreshReferences(Snapshot);
+    }
+
+    // 정의 앞의 링크나 이미지가 원문으로 풀려도 선택을 같은 블록의 같은 위치에 둔다.
+    private static State RefreshReferences(State state)
+    {
+        var before = state.Doc;
+        var doc = Markdown.RefreshReferences(before);
+        int Map(int pos)
+        {
+            var (i, at) = before.Locate(pos);
+            var block = before.Blocks[i];
+            var next = doc.Blocks[i];
+            if (block.Length != next.Length)
+            {
+                int suffix = 0;
+                while (suffix < Math.Min(block.Length, next.Length) && block.Text[^(suffix + 1)] == next.Text[^(suffix + 1)])
+                    suffix++;
+                if (at >= block.Length - suffix) at += next.Length - block.Length;
+            }
+            return doc.Start(i) + Math.Min(at, next.Length);
+        }
+        return state with { Doc = doc, Anchor = Map(state.Anchor), Caret = Map(state.Caret),
+            TableOrigin = state.TableOrigin is { } origin ? Map(origin) : null };
+    }
 
     private static State Selection(Document doc, int anchor, int caret, bool? includeTargetTable = null)
     {
@@ -235,9 +270,24 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public void EndTyping() => typing = null;
 
-    private void Apply(State next, bool typed = false)
+    private bool ShouldRefreshReferences(State next, bool editingText)
+    {
+        if (SourceMode || next.Doc.Verbatim != null || ReferenceEquals(next.Doc, Doc)) return false;
+        // 일반 글자 입력에서는 문서 전체의 정의를 비교하지 않는다.
+        // 정의 한 곳의 입력도 블록을 떠나거나 저장할 때까지 기존 연결을 유지한다.
+        if (editingText && Doc.Blocks.Count == next.Doc.Blocks.Count && Doc.Locate(Start).Index == Doc.Locate(End).Index)
+            return Current.Leaf == Kind.Definition && next.Doc.Blocks[Row].Leaf != Kind.Definition;
+        if (Current is { Leaf: Kind.Definition, Source: null }) return true;
+        static IEnumerable<string> Definitions(Document doc) =>
+            doc.Blocks.Where(b => b.Leaf == Kind.Definition).Select(b => b.Text);
+        return (Doc.Text.Contains("]:", StringComparison.Ordinal) || next.Doc.Text.Contains("]:", StringComparison.Ordinal))
+            && !Definitions(Doc).SequenceEqual(Definitions(next.Doc));
+    }
+
+    private void Apply(State next, bool typed = false, bool editingText = false)
     {
         if (next == Snapshot) return;
+        if (ShouldRefreshReferences(next, editingText)) next = RefreshReferences(next);
         lastSwitch = null;
         // 직전 입력이 남긴 상태에서 그대로 이어 쓸 때만 첫 글자 직전의 기록을 공유한다.
         // 커서를 옮겼다가 돌아오면 새 상태이고, 조합 미리보기를 걷어 내면 원래 상태다.
@@ -274,12 +324,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     private string ParagraphGap => Doc.NewLine + Doc.NewLine;
 
-    private State DeleteAcrossCode(int i, int a, int j, int b, int from)
+    private State DeleteAcrossBlocks(int i, int a, int j, int b, int from)
     {
         var first = Doc.Blocks[i];
         var last = Doc.Blocks[j];
         int count = j - i + 1;
-        // 코드 옆의 빈 본문은 지울 수 있지만 경계만 지워서 코드와 본문을 합치지는 않는다.
+        // 코드·정의 옆의 빈 본문은 지울 수 있지만 경계만 지워서 앞뒤 블록을 합치지는 않는다.
         if (a == first.Length && b == 0 && j == i + 1)
         {
             if (first is { Kind: Kind.Body, Length: 0 }) return new(Doc.Change(i, 1, []), from, from);
@@ -351,6 +401,16 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         return new(doc, at, at);
     }
 
+    // 직접 입력하거나 잘랐던 양 끝을 다시 이어 붙여 완성한 정의도 같은 블록으로 취급한다.
+    private static Block RecognizeDefinition(Block row)
+    {
+        if (row.Leaf == Kind.Definition && row.Length == 0) return row.As(Kind.Body);
+        if (row.Leaf != Kind.Body || row.Path is [.., { Done: not null }] ||
+            !row.Text.Contains("]:", StringComparison.Ordinal) || !row.Content.Styles.All(s => s == default) ||
+            !Markdown.IsDefinition(row.Text)) return row;
+        return row with { Leaf = Kind.Definition, Lines = [] };
+    }
+
     private State Replace(string text, bool lineBreak = false) => Replace(Start, End, text, lineBreak);
 
     private State Replace(int from, int to, string text, bool lineBreak = false, string? newLine = null)
@@ -376,11 +436,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             var blank = new Block(Kind.Body, Rich.Plain(""), last.Eol) { Path = first.Path };
             return new(doc.Change(i, j - i + 1, blank), from, from);
         }
-        if (i < j && !first.IsMermaid && !last.IsMermaid && (first.Kind == Kind.Code || last.Kind == Kind.Code))
+        if (i < j && !first.IsMermaid && !last.IsMermaid &&
+            (first.Kind is Kind.Code or Kind.Definition || last.Kind is Kind.Code or Kind.Definition))
         {
             // 일반 입력도 IME의 선택 교체와 같이 삭제 후 남은 블록에 입력한다.
             // 중간 문서는 화면이나 실행 취소 기록에 따로 노출하지 않는다.
-            var deleted = DeleteAcrossCode(i, a, j, b, from);
+            var deleted = DeleteAcrossBlocks(i, a, j, b, from);
             if (text.Length == 0) return deleted;
             doc = deleted.Doc;
             (i, a) = doc.Locate(from);
@@ -426,7 +487,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
             first = first.As(Kind.Body);
         }
-        var ink = text.Length == 0 || lineBreak || first.Kind == Kind.Code ? default : Style;
+        var ink = text.Length == 0 || lineBreak || first.Kind is Kind.Code or Kind.Definition ? default : Style;
+        if (i < j && a == first.Length && ink.Target?.Reference != null) ink = default;
         string[] lines = lineBreak || first.Kind == Kind.Code ? [text] : text.Split('\n');
         for (int k = 0; k < lines.Length; k++)
         {
@@ -434,9 +496,10 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             if (k == 0) content = prefix + content;
             bool final = k == lines.Length - 1;
             if (final) content += suffix;
-            var row = k == 0 ? first : first.IsList ? Sibling(first) :
+            var row = k == 0 ? first : first.IsList && first.Leaf != Kind.Definition ? Sibling(first) :
                 new Block(Kind.Body, Rich.Plain(""), "") { Path = first.Path.Continued() };
-            blocks.Add(row.Edit(content) with { Eol = final ? last.Eol : row.IsList ? ListItemGap(i) : doc.NewLine + doc.NewLine });
+            row = RecognizeDefinition(row.Edit(content));
+            blocks.Add(row with { Eol = final ? last.Eol : row.IsList ? ListItemGap(i) : doc.NewLine + doc.NewLine });
         }
         int pos = insertion + text.Length;
         return new(doc.Change(i, j - i + 1, blocks), pos, pos, i == j ? Snapshot.Pending : default);
@@ -457,10 +520,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     // 표나 목록을 먼저 삭제하면 그 자리가 다른 셀이나 문단으로 바뀔 수 있다.
     // 미리보기와 확정은 일반 입력처럼 원래 선택 범위에 적용하고, 취소할 때만 삭제 직후로 돌아간다.
-    private void ReplaceComposition(string text)
+    private void ReplaceComposition(string text, bool commit = false)
     {
         if (Snapshot.ImeReplacement is { } selected) Snapshot = selected;
-        Snapshot = Replace(text);
+        var next = Replace(text);
+        Snapshot = commit && ShouldRefreshReferences(next, editingText: true) ? RefreshReferences(next) : next;
     }
 
     public void Compose(string text, int a, int b)
@@ -495,8 +559,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         string? newLine = !shortcuts && EmptyBody ? Markdown.FirstNewLine(text, Doc.NewLine) : null;
         if (!SourceMode) text = CleanInput(text).ReplaceLineEndings("\n");
         bool typed = shortcuts && text.Length > 0 && !text.AsSpan().ContainsAny('\r', '\n');
-        if (Snapshot.ImeReplacement != null) ReplaceComposition(text);
-        else Apply(Replace(Start, End, text, newLine: newLine), typed && !HasSelection);
+        if (Snapshot.ImeReplacement != null) ReplaceComposition(text, commit: true);
+        else Apply(Replace(Start, End, text, newLine: newLine), typed && !HasSelection, editingText: true);
         if (typed && !SourceMode) InputRule();
     }
 
@@ -507,7 +571,13 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (first, from) = Doc.Locate(Start);
         var (last, to) = Doc.Locate(End);
         (first, from, last, to) = TrimDiagramEdges(first, from, last, to);
-        if (first < last && to == 0 && Doc.Blocks[last - 1].IsList)
+        // 정의 양쪽의 줄 경계까지 선택했을 때 빈 문단이나 바깥 인용을 덧붙이지 않는다.
+        if (first < last && from == Doc.Blocks[first].Length && Doc.Blocks[first + 1].Leaf == Kind.Definition)
+        {
+            first++;
+            from = 0;
+        }
+        if (first < last && to == 0 && (Doc.Blocks[last - 1].IsList || Doc.Blocks[last - 1].Leaf == Kind.Definition))
             to = Doc.Blocks[--last].Length;
         var blocks = ImmutableList.CreateBuilder<Block>();
         int cut = Doc.Blocks[first].Path.Length;
@@ -537,7 +607,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         bool fullTable = false;
         for (int i = first; i <= last; i++)
         {
-            var block = Doc.Blocks[i].DetachReferences();
+            var block = Doc.Blocks[i];
             int a = i == first ? from : 0, b = i == last ? to : block.Length;
             if (block.Cell is { } cell)
             {
@@ -566,7 +636,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 block = block.As(Kind.Body);
             }
             // 제목이나 할 일 항목의 일부만 복사하면 붙여넣을 문단의 서식을 유지한다.
-            if (first == last && (a != 0 || b != block.Length)) block = block.As(Kind.Body);
+            if ((first == last || block.Leaf == Kind.Definition) && (a != 0 || b != block.Length)) block = block.As(Kind.Body);
             blocks.Add(block with
             {
                 Content = block.Content.Slice(a, b - a), Source = null, Lines = [], Margins = [],
@@ -575,6 +645,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 Eol = CopiedGap(i)
             });
         }
+        var keep = Markdown.CopiedReferences(blocks);
+        for (int i = 0; i < blocks.Count; i++) blocks[i] = blocks[i].DetachReferences(keep);
         return new Document(blocks.ToImmutable(), Doc.NewLine)
         {
             StartsInline = from > 0 || first == last && to < Doc.Blocks[last].Length,
@@ -582,7 +654,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         };
     }
 
-    private bool EmptyBody => !SourceMode && Doc.Preamble.Length == 0 && Doc.Definitions.IsEmpty &&
+    private bool EmptyBody => !SourceMode && Doc.Preamble.Length == 0 &&
         Doc.Blocks is [{ Kind: Kind.Body, Length: 0, Eol: "", Path.IsEmpty: true }];
 
     // 첫 붙여넣기의 개행 선택도 같은 실행 취소 단위에 포함한다.
@@ -608,11 +680,18 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             Apply(new(document, document.Text.Length, document.Text.Length));
             return;
         }
-        var paste = Markdown.ReadFragment(text);
-        if (EmptyBody && !paste.Definitions.IsEmpty)
+        var paste = Markdown.ReadFragment(text, Doc);
+        if (EmptyBody && paste.Blocks.Any(b => b.Leaf == Kind.Definition))
         {
             var parsed = Markdown.ReadFile(text);
             Apply(new(parsed, parsed.Text.Length, parsed.Text.Length));
+            return;
+        }
+        // 정의 안에서 주소나 제목을 붙여넣을 때는 마크다운 서식을 적용하지 않는다.
+        if (Doc.Blocks[Doc.Locate(Start).Index].Leaf == Kind.Definition &&
+            Doc.Locate(Start).Index == Doc.Locate(End).Index && !paste.Blocks.Any(b => b.Leaf == Kind.Definition))
+        {
+            Insert(text, false);
             return;
         }
         // 양쪽에 공백을 둔 단독 기호(예: " + ")는 빈 목록이나 인용으로 바꾸지 않는다.
@@ -627,11 +706,16 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     private void Paste(Document paste, bool focusTable, string? newLine = null)
     {
-        if (SourceMode) { Insert(paste.PlainText, false); return; }
+        if (SourceMode || Current.Leaf == Kind.Definition && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
+            paste.Blocks is [{ Leaf: Kind.Body, Content.HasImages: false }])
+        {
+            Insert(paste.PlainText, false);
+            return;
+        }
         var blocks = paste.Blocks.ToBuilder();
         for (int k = 0; k < blocks.Count; k++)
         {
-            var block = blocks[k] = blocks[k].DetachReferences();
+            var block = blocks[k];
             var content = block.Content.CopyKeycaps();
             string text = CleanInput(block.Text, content);
             if (text != block.Text) blocks[k] = block.Edit(content with { Text = text });
@@ -655,7 +739,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             bool pictures = paste.Blocks.All(block => block.IsImageParagraph);
             for (int k = 0; k < paste.Blocks.Count; k++)
             {
-                var part = blocks[k];
+                var part = blocks[k].DetachReferences();
                 if (k > 0 && !pictures) content += Rich.Plain(part.Cell is { Column: > 0 } ? "\t" : "\n");
                 content += part.Content;
             }
@@ -745,7 +829,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         // 일반 문단 조각만 주변 글자와 잇는다. 양 끝의 종류는 합치기 전의 조각에서 판단한다.
         int pasteStart = i;
         if (!insertAfter && paste.Blocks[0].Kind == Kind.Body && paste.Blocks[0].Path.IsEmpty &&
-            !separateFirst && !first.IsMermaid)
+            !separateFirst && !first.IsMermaid && first.Leaf != Kind.Definition)
         {
             if (a > 0 || first.Kind is not (Kind.Rule or Kind.Body))
                 blocks[0] = first.Edit(first.Content.Slice(0, a) + blocks[0].Content) with { Eol = blocks[0].Eol };
@@ -759,7 +843,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (b < last.Length)
         {
             var tail = blocks[^1];
-            if (paste.Blocks[^1].Kind == Kind.Body && paste.Blocks[^1].Path.IsEmpty && !separateLast && !last.IsMermaid)
+            if (paste.Blocks[^1].Kind == Kind.Body && paste.Blocks[^1].Path.IsEmpty &&
+                !separateLast && !last.IsMermaid && last.Leaf != Kind.Definition)
                 blocks[^1] = tail.Edit(tail.Content + last.Content.Tail(b));
             else
             {
@@ -788,6 +873,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             follow = false;
         }
         blocks[^1] = blocks[^1] with { Eol = last.Eol };
+        if (blocks[0].Source == null) blocks[0] = RecognizeDefinition(blocks[0]);
+        if (blocks.Count > 1 && blocks[^1].Source == null) blocks[^1] = RecognizeDefinition(blocks[^1]);
         var next = PasteTarget(newLine).Change(i, j - i + 1, blocks);
         if (focusTable)
         {
@@ -861,7 +948,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         var (i, at) = Doc.Locate(Caret);
         var row = Doc.Blocks[i];
-        if (row.Kind == Kind.Code || at == 0) return;
+        if (row.Kind is Kind.Code or Kind.Definition || at == 0) return;
         var value = row.Content;
         // 코드로 서식이 지정된 문자는 블록과 인라인 단축키에 쓰지 않는다.
         if (value.Styles[at - 1].Has(Mark.Code)) return;
@@ -956,7 +1043,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(new(Doc.Change(i, 1, row.Edit(result)), next, next, pending));
     }
 
-    public bool CanFormatInline => !SourceMode && (HasSelection ? FormattableRanges().Any() : Current.Kind != Kind.Code);
+    public bool CanFormatInline => !SourceMode &&
+        (HasSelection ? FormattableRanges().Any() : Current.Kind is not (Kind.Code or Kind.Definition));
 
     // 체크박스가 시작하는 문단에는 블록 서식을 저장할 수 없다. 같은 항목의 후속 문단은 허용한다.
     public bool CanFormatBlock
@@ -972,7 +1060,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
     }
 
-    public bool CanEditLink => !SourceMode && Current.Kind is not (Kind.Code or Kind.Rule) &&
+    public bool CanEditLink => !SourceMode && Current.Kind is not (Kind.Code or Kind.Rule or Kind.Definition) &&
         !Doc.Text.AsSpan(Start, End - Start).Contains('\n');
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
@@ -1023,7 +1111,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             var block = Doc.Blocks[i];
             int from = Math.Max(0, Start - start), to = Math.Min(block.Length, End - start);
-            if (from < to && block.Kind != Kind.Code)
+            if (from < to && block.Kind is not (Kind.Code or Kind.Definition))
             {
                 while (from < to && block.Content.Styles[from].Image != null) from++;
                 if (from < to) yield return (i, from, to);
@@ -1063,7 +1151,15 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         int level = Doc.Blocks[first].Path.LastIndexOfKind(ContainerKind.Quote);
         bool remove = level >= 0 && Enumerable.Range(first, last - first + 1).All(i =>
             Doc.Blocks[i].Path.Length > level && Doc.Blocks[i].Path[level].Kind == ContainerKind.Quote);
-        if (!remove)
+        if (remove)
+        {
+            // 인용을 벗어날 때 앞뒤에 정의만 남으면 GitHub에 빈 인용이 생긴다.
+            int start = Doc.ContainerStart(first, level);
+            int end = Doc.ContainerEnd(last, level);
+            if (Doc.Blocks.GetRange(start, first - start).All(b => b.Leaf == Kind.Definition)) first = start;
+            if (Doc.Blocks.GetRange(last + 1, end - last - 1).All(b => b.Leaf == Kind.Definition)) last = end - 1;
+        }
+        else
         {
             level = Doc.Blocks[first].Path.Length - (Doc.Blocks[first].Cell == null ? 0 : 1);
             for (int i = first + 1; i <= last; i++) level = Math.Min(level, Doc.Blocks[i].Path.Shared());
@@ -1144,13 +1240,15 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (kind is >= Kind.H1 and <= Kind.H6 or Kind.Code or Kind.Rule && !CanFormatBlock) return;
         int first = Doc.Locate(Start).Index, last = Doc.Locate(Math.Max(Start, End - 1)).Index;
         var selected = Doc.Blocks.GetRange(first, last - first + 1);
-        if (kind == Kind.Cell) return;
-        if (kind == Kind.Body && selected.All(b => b.Kind == Kind.Quote)) { ToggleQuote(); return; }
-        bool Keep(Block block) => block.Cell != null || block.Kind == kind || kind is Kind.Code or Kind.Rule && block.Content.HasImages;
-        if (selected.All(Keep)) return;
+        if (kind is Kind.Cell or Kind.Definition) return;
+        if (kind == Kind.Body && selected.All(b => b.Kind == Kind.Quote ||
+            b is { Leaf: Kind.Definition, Quoted: true, IsList: false })) { ToggleQuote(); return; }
+        bool Keep(Block block) => block.Cell != null || block.Kind == kind || block.Leaf == Kind.Definition ||
+            kind is Kind.Code or Kind.Rule && block.Content.HasImages;
+        bool unwrap = kind == Kind.Body && selected.Any(b => b.IsList && b.Leaf is Kind.Body or Kind.Definition);
+        if (!unwrap && selected.All(Keep)) return;
         var blocks = new List<Block>();
-        var source = kind == Kind.Body && selected.Any(b => b.IsList && b.Leaf == Kind.Body)
-            ? UnwrapLists(first, last) : selected;
+        var source = unwrap ? UnwrapLists(first, last) : selected;
         int through = first;
         foreach (var part in source)
         {
@@ -1370,7 +1468,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var current = Doc.Blocks[row];
         int start = Caret - offset;
         if (current.IsMermaid && !HasSelection ||
-            (current.IsMermaid || current.IsImageParagraph) && Start == start && End == start + current.Length)
+            (current.IsMermaid || current.IsImageParagraph || current.Leaf == Kind.Definition) && Start == start && End == start + current.Length)
         {
             if (!HasSelection && current.Length > 0)
             {
@@ -1396,7 +1494,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         if (!byWord && backward && offset == 0 &&
-            current.Kind != Kind.Body && (current.Kind != Kind.Code || current.Length == 0))
+            current.Kind != Kind.Body && (current.Kind != Kind.Code || current.Length == 0) &&
+            (current.Leaf != Kind.Definition || current.Quoted || current.IsList))
         {
             if (current.IsList && current.Depth > 0 && CanIndent(true)) Indent(outdent: true);
             else SetKind(Kind.Body);

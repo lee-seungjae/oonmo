@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Oonmo;
 
-public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell }
+public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition }
 [Flags] public enum Mark { Plain = 0, Bold = 1, Italic = 2, Strike = 4, Code = 8, Superscript = 16, Subscript = 32 }
 
 // 글자 서식이 같아도 바로 이웃한 두 키는 따로 그린다. 한 키 안의 글자만 같은 인스턴스를 쓴다.
@@ -54,6 +54,7 @@ public sealed record Rich(string Text, ImmutableArray<Ink> Styles)
         new(text, [.. Enumerable.Repeat(ink with { Image = null }, text.Length)]);
     public int Length => Text.Length;
     public DocumentImage? OnlyImage => Length == 1 ? Styles[0].Image : null;
+    internal bool HasReferences => Styles.Any(s => s.Target?.Reference != null || s.Image?.Reference != null);
     public bool HasImages => Text.Contains('\uFFFC') && Styles.Any(s => s.Image != null);
     public IEnumerable<(int Offset, DocumentImage Image)> Images()
     {
@@ -206,17 +207,20 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
         }
         return next with { Lines = kept.ToImmutable() };
     }
-    // 클립보드는 원본 문서의 정의를 가져가지 않는다. 같은 이름이 있는 문서에서도 원래 주소를 쓴다.
-    internal Block DetachReferences()
+    // 함께 복사하지 않은 정의에 의존하는 링크와 그림만 독립시킨다.
+    internal Block DetachReferences(Func<string, string, bool>? keep = null)
     {
         ImmutableArray<Ink>.Builder? styles = null;
         for (int i = 0; i < Length; i++)
         {
             var ink = Content.Styles[i];
             if (ink.Target?.Reference == null && ink.Image?.Reference == null) continue;
+            if (ink.Target is { Reference: { } use } link && keep?.Invoke(use.Raw, link.Url) != true)
+                ink = ink with { Target = link with { Reference = null } };
+            if (ink.Image is { Reference: { } raw } image && keep?.Invoke(raw, image.Target) != true)
+                ink = ink with { Image = image with { Reference = null } };
+            if (ink == Content.Styles[i]) continue;
             styles ??= Content.Styles.ToBuilder();
-            if (ink.Target?.Reference != null) ink = ink with { Target = ink.Target with { Reference = null } };
-            if (ink.Image?.Reference != null) ink = ink with { Image = ink.Image with { Reference = null } };
             styles[i] = ink;
         }
         return styles == null ? this : this with
@@ -272,16 +276,12 @@ public sealed record Document
     // 소스 문서는 한 블록이 물리적인 한 줄이다. 이미지 바이트는 텍스트와 별도로 공유한다.
     internal ImmutableArray<DocumentImage> SourceImages { get; init; }
     public bool IsSource => !SourceImages.IsDefault;
-    // 정의는 편집할 글자에 포함하지 않는다. 블록이 삭제돼도 정의 자체는 문서에 남는다.
-    internal ImmutableArray<DefinitionGap> Definitions { get; init; } = [];
     internal string? Verbatim { get; init; }
 
-    // 블록 수가 바뀌는 편집은 Change에서 정의의 위치도 옮긴다.
-    internal Document WithBlocks(ImmutableList<Block> blocks) =>
-        new(blocks, NewLine, Preamble) { Definitions = Definitions };
+    internal Document WithBlocks(ImmutableList<Block> blocks) => new(blocks, NewLine, Preamble);
 
     public Document WithImageBindings(ImmutableList<Block> blocks) =>
-        new(blocks, NewLine, Preamble, true) { Verbatim = Verbatim, Definitions = Definitions };
+        new(blocks, NewLine, Preamble, true) { Verbatim = Verbatim };
     public string Text { get; }
 
     public Document(ImmutableList<Block> blocks, string newLine, string preamble = "")
@@ -436,7 +436,7 @@ public sealed record Document
         {
             if (blocks[start].Markers != Blocks[start].Markers)
                 blocks[start] = blocks[start] with { Markers = Blocks[start].Markers };
-            return new(blocks.ToImmutable(), NewLine, Preamble, true) { Definitions = Definitions };
+            return new(blocks.ToImmutable(), NewLine, Preamble, true);
         }
 
         // 삭제 또는 분리로 시작 블록이 사라진 단계만 오른쪽 첫 블록에서 다시 연다.
@@ -484,13 +484,6 @@ public sealed record Document
             }
         }
         if (blocks.Count == 0) blocks.Add(new(Kind.Body, Rich.Plain(""), ""));
-        var definitions = Definitions;
-        if (!definitions.IsEmpty && count != added)
-        {
-            int Move(int at) => at == 0 ? 0 : at == Blocks.Count ? blocks.Count :
-                at <= start ? at : at >= start + count ? at + added - count : start + added;
-            definitions = [.. definitions.Select(d => d with { Before = Move(d.Before) })];
-        }
-        return new(ContainerPaths.JoinLists(blocks), NewLine, Preamble) { Definitions = definitions };
+        return new(ContainerPaths.JoinLists(blocks), NewLine, Preamble);
     }
 }

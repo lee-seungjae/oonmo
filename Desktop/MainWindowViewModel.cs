@@ -174,6 +174,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         Kind.Cell => "표 셀",
         Kind.Code => "코드 블록",
         Kind.Rule => "구분선",
+        Kind.Definition => "참조 정의",
         _ => "인용문"
     };
 

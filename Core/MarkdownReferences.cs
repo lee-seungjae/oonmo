@@ -4,9 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace Oonmo;
 
-// 정의는 앞뒤 블록 사이의 원문이다. 같은 이름의 뒤쪽 정의와 사용하지 않는 정의도 남긴다.
-internal sealed record DefinitionGap(int Before, string Raw, int ItemDepth = 0, bool Placeholder = false);
-
 // 링크 문구의 글자와 서식이 모두 같을 때만 원래 참조 문법을 다시 쓴다.
 // 파일을 열고 나서 연결하는 이미지 디렉터리나 메모리 버퍼는 비교하지 않는다.
 internal sealed record ReferenceUse(string Raw, string Text, Mark Outer, bool OuterKey, ImmutableArray<ReferenceUse.Span> Spans)
@@ -76,7 +73,7 @@ public static partial class Markdown
     }
 
     // 블록을 여는 위치에서만 호출한다. 인용과 목록의 바깥 기호는 이미 제거된 상태다.
-    private static bool CollectDefinition(InputLine[] lines, int start, int end, ReferenceTable table)
+    private static bool CollectDefinition(InputLine[] lines, int start, int end, ReferenceTable table, bool whole = false)
     {
         string line = lines[start].Text.TrimStart(' ', '\t');
         // GitHub 각주를 링크 정의로 오인하면 본문에서 각주 내용이 사라진다.
@@ -144,9 +141,137 @@ public static partial class Markdown
                 p = 0;
             }
         }
-        if (sameLine && title == null) return false;
+        if (sameLine && title == null || whole && row + 1 != end) return false;
         table.Targets.TryAdd(name, ReadLinkTarget(path, title, angled));
-        table.LastLine.Add(start, row);
+        if (!whole) table.LastLine.Add(start, row);
         return true;
+    }
+
+    // 본문에서 직접 고친 정의도 파일을 읽을 때와 같은 규칙으로 검증한다.
+    internal static bool IsDefinition(string text) => AddDefinition(text, new());
+
+    private static bool AddDefinition(string text, ReferenceTable table)
+    {
+        if (!text.Contains("]:", StringComparison.Ordinal) || text.EndsWith('\n')) return false;
+        var lines = Lines.Matches(text).Where(m => m.Length > 0).Select(m => new InputLine(m)).ToArray();
+        return !lines[0].Indented && CollectDefinition(lines, 0, lines.Length, table, whole: true);
+    }
+
+    // 선택 안에 해당 정의가 들어 있을 때만 클립보드에도 참조 표기를 유지한다.
+    internal static Func<string, string, bool> CopiedReferences(IEnumerable<Block> blocks)
+    {
+        var table = new ReferenceTable();
+        foreach (var b in blocks)
+            if (b.Leaf == Kind.Definition) AddDefinition(b.Text, table);
+        var targets = new Dictionary<string, string?>(ReferenceEqualityComparer.Instance);
+        return (raw, url) =>
+        {
+            if (table.Targets.Count == 0 || raw.Length == 0) return false;
+            if (!targets.TryGetValue(raw, out var target))
+                targets[raw] = target = new InlineScanner(raw, references: table).DestinationAt(0)?.Reference?.Url;
+            return target == url;
+        };
+    }
+
+    // 사용처와 정의를 따로 붙여넣으면 사용처만 있는 동안에는 일반 글자다.
+    // 앞뒤의 평문이나 별표, 직접 지정한 서식은 마크다운으로 다시 해석하지 않는다.
+    private static Rich ResolvePlainReferences(Rich content, ReferenceTable table)
+    {
+        var scanner = new InlineScanner(content.Text, references: table);
+        var text = new StringBuilder();
+        var styles = ImmutableArray.CreateBuilder<Ink>();
+        int start = 0;
+        for (int i = 0; i < content.Length; i++)
+        {
+            if (content.Text[i] is not ('[' or '!') ||
+                scanner.DestinationAt(i) is not { Reference: not null } match) continue;
+            int end = match.End;
+            // 잘라 붙인 정의 조각의 [이름]: 부분을 단축 링크로 만들면 저장할 때
+            // 뒤의 공백 엔티티가 주소로 읽혀 의도하지 않은 정의가 생긴다.
+            if (end < content.Length && content.Text[end] == ':' && content.Text[i] == '[' &&
+                content.Text.AsSpan(0, i).Trim(" \t").IsEmpty && LabelEnd(content.Text, i) == end - 1) continue;
+            if (content.Styles.AsSpan(i, end - i).ContainsAnyExcept(default(Ink))) continue;
+            var part = Parse(content.Text[i..end], default, 0, default, references: table);
+            text.Append(content.Text, start, i - start).Append(part.Text);
+            styles.AddRange(content.Styles.AsSpan(start, i - start));
+            styles.AddRange(part.Styles);
+            start = end;
+            i = end - 1;
+        }
+        if (start == 0) return content;
+        text.Append(content.Text, start, content.Length - start);
+        styles.AddRange(content.Styles.AsSpan(start, content.Length - start));
+        return new(text.ToString(), styles.ToImmutable());
+    }
+
+    // 정의를 확정할 때만 사용처를 다시 읽는다. 문서 전체를 소스 모드로 왕복하면
+    // 다른 문단의 편집 상태와 아직 파일에 저장하지 않은 이미지까지 바뀔 수 있다.
+    internal static Document RefreshReferences(Document doc)
+    {
+        var blocks = doc.Blocks.ToBuilder();
+        var table = new ReferenceTable();
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var b = blocks[i];
+            if (b.Leaf != Kind.Definition) continue;
+            string raw = b.Source ?? b.Text.ReplaceLineEndings(doc.NewLine);
+            if (!AddDefinition(raw, table))
+            {
+                // 불완전한 정의의 이름을 중복 정의에 연결된 단축 링크로 바꾸지 않는다.
+                var plain = b.As(Kind.Body);
+                blocks[i] = plain with { Source = Serialize(plain, doc.NewLine) };
+            }
+            else if (b.Source == null) blocks[i] = b with { Source = raw };
+        }
+        ReferenceTable? references = table.Targets.Count == 0 ? null : table;
+        string[]? fields = null;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var b = blocks[i];
+            if (b.Leaf is Kind.Definition or Kind.Code or Kind.Rule) continue;
+            Block updated;
+            if (b.Cell is { } cell)
+            {
+                if (cell.Column == 0) fields = b.Source == null ? null : TableFields(b.Source);
+                string field = b.Source != null && fields != null && cell.Column < fields.Length
+                    ? fields[cell.Column] : CellMarkdown(b.Content);
+                if (!field.Contains('[')) continue;
+                updated = b with { Content = ParseCell(field, references) };
+            }
+            else
+            {
+                if (b.Source == null)
+                {
+                    if (references != null && b.Text.Contains('['))
+                        b = b.Edit(ResolvePlainReferences(b.Content, references));
+                    if (!b.Content.HasReferences) continue;
+                }
+                string raw = Serialize(b, doc.NewLine);
+                if (!raw.Contains('[')) continue;
+                int column = b.Leaf == Kind.Body ? 0 : Prefix.Match(raw).Length;
+                var parsed = ReadParagraph(raw, b.Leaf, column, true, true, default, references);
+                updated = b with { Content = parsed.Content, Lines = parsed.Lines, Source = raw };
+            }
+            if (!b.Content.HasReferences && !updated.Content.HasReferences) continue;
+            // 같은 문단의 독립된 그림은 메모리의 원본과 상대 경로 기준을 유지한다.
+            if (b.Content.HasImages)
+            {
+                var originals = b.Content.Images().Select(pair => pair.Image)
+                    .GroupBy(image => (image.Target, image.Reference)).ToDictionary(g => g.Key, g => new Queue<DocumentImage>(g));
+                var styles = updated.Content.Styles.ToBuilder();
+                foreach (var (at, image) in updated.Content.Images())
+                {
+                    if (!originals.TryGetValue((image.Target, image.Reference), out var matches) ||
+                        !matches.TryDequeue(out var original)) continue;
+                    styles[at] = styles[at] with { Image = image with
+                    {
+                        Directory = original.Directory, DocumentName = original.DocumentName, Data = original.Data
+                    } };
+                }
+                updated = updated with { Content = updated.Content with { Styles = styles.ToImmutable() } };
+            }
+            blocks[i] = updated;
+        }
+        return doc.WithBlocks(blocks.ToImmutable());
     }
 }

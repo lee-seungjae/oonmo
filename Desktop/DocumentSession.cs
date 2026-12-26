@@ -157,6 +157,7 @@ public sealed partial class MainWindowViewModel
             }
 
             bool sourceMode = Editor.SourceMode;
+            Editor.CommitDefinition();
             var original = Editor.BodyDocument;
             var bound = ImageStore.Bind(original, file?.Directory != null ? file : target);
             var snapshot = await ImageStore.Prepare(bound, target);
