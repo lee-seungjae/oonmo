@@ -39,6 +39,7 @@ public static partial class Markdown
     internal static string FirstNewLine(string text, string fallback = "\n") =>
         LineEnding.Match(text) is { Success: true } match ? match.Value : fallback;
     private const string SpaceEntity = "&nbsp;";
+    private const string EmptyChildPlaceholder = "&#160;";
     private static bool IsParagraphPlaceholder(string? text) => text.AsSpan().Trim(" \t").SequenceEqual(SpaceEntity);
 
     internal static bool EscapesLiteral(string text, int i) =>
@@ -594,11 +595,14 @@ public static partial class Markdown
         {
             var b = blocks[i];
             if (b.Path.IsEmpty) continue;
+            bool tight = i > 0 && blocks[i - 1].Eol is "\n" or "\r\n" or "\r";
+            // 연속된 빈 항목은 부모의 자리 표시자를 지우기 전 원문을 기준으로 판정한다.
+            if (tight && b.Source == EmptyChildPlaceholder && CanMarkEmptyChild(doc.Blocks[i - 1], b))
+                b = b.Edit(Rich.Plain(""));
             blocks[i] = b with
             {
                 OriginalPrefix = Prefixes(b).First,
-                OriginalTightStart = i > 0 && blocks[i - 1].Eol is "\n" or "\r\n" or "\r" &&
-                    NeedsListGap(blocks[i - 1], b)
+                OriginalTightStart = tight && NeedsListGap(blocks[i - 1], b)
             };
         }
         return doc.WithBlocks(blocks.ToImmutable());
@@ -953,9 +957,10 @@ public static partial class Markdown
             (doc.Blocks.Count > 1 || doc.Blocks[0].Kind != Kind.Body || doc.Text.Length != 0))
             output.Append(doc.NewLine);
         var widths = new List<int>();
+        Block? previous = null;
         for (int i = 0; i < doc.Blocks.Count; i++)
         {
-            var block = ForWriting(doc, i, widths);
+            var block = WithEmptyChildPlaceholder(previous, ForWriting(doc, i, widths));
             if (block.IndentedCode && block.Source == null && doc.Blocks[i].Source != null) addedFences?.Add(i);
             string value;
             if (block.Cell != null)
@@ -984,7 +989,8 @@ public static partial class Markdown
             if (!last && block.Source != null && block.UnclosedFence is { } fence)
                 value += doc.NewLine + fence;
             WriteMargins(output, block, value, widths, doc, i, replacements);
-            var left = doc.Blocks[i];
+            var left = block.Cell == null ? block : doc.Blocks[i];
+            previous = left;
             if (last) { output.Append(left.Eol); continue; }
             var right = doc.Blocks[i + 1];
             string gap = left.Eol.Length == 0 ? doc.NewLine : left.Eol;
@@ -1031,13 +1037,32 @@ public static partial class Markdown
         return markdown;
     }
 
-    // &nbsp;는 화면에서는 빈 문단이지만 마크다운에서는 글머리 뒤에 내용이 있는 문단이다.
-    private static bool HasItemContent(Block block) => block.Length > 0 || IsParagraphPlaceholder(block.Source);
+    // 자리 표시자는 화면에서는 비어 있지만 마크다운에서는 글머리 뒤에 내용이 있는 문단이다.
+    private static bool HasItemContent(Block block) =>
+        block.Length > 0 || block.Source == EmptyChildPlaceholder || IsParagraphPlaceholder(block.Source);
+
+    // 빈 글머리는 앞 문단을 끊지 못하고 '-'는 밑줄 제목이 된다. 빈 줄 없이 첫 자식을
+    // 시작할 때만 실제 공백 한 칸(&nbsp;)과 구분되는 숫자 참조를 쓴다.
+    private static bool CanMarkEmptyChild(Block parent, Block child) =>
+        parent.Leaf == Kind.Body && (parent.Length > 0 || parent.Source == EmptyChildPlaceholder) &&
+        parent.Path is [.., { Kind: ContainerKind.Item }] &&
+        child.Kind is Kind.Bullet or Kind.Number && child.Number == 1 &&
+        child.Path.Length == parent.Path.Length + 2 && child.Path.Shared() == parent.Path.Length;
+
+    // 저장과 간격 계산에서만 적용한다. 이 항목 아래에 또 목록이 있으면 그 경계도 같은 원문으로 판단한다.
+    internal static Block WithEmptyChildPlaceholder(Block? parent, Block child)
+    {
+        if (parent is not { Eol: "" or "\n" or "\r\n" or "\r" } || !CanMarkEmptyChild(parent, child)) return child;
+        if (!HasItemContent(child)) return child with { Source = EmptyChildPlaceholder };
+        // 다른 위치에서 읽은 실제 줄 바꿈 없는 공백을 들여쓰면 문자 자체로 저장한다.
+        return child.Source == EmptyChildPlaceholder ? child with { Source = null } : child;
+    }
 
     private static bool NeedsListGap(Block left, Block right) =>
         right.IsList && (left.Kind == Kind.Body || right.Depth > left.Depth && HasItemContent(left) ||
             left.Kind == Kind.Quote && right.Path.Shared() == left.Path.Length) &&
-        (right.Marker is { Ordered: true, Number: not 1 } || !HasItemContent(right) && right.Kind != Kind.Task);
+        (right.Marker is { Ordered: true, Number: not 1 } ||
+            !HasItemContent(right) && right.Kind != Kind.Task && !CanMarkEmptyChild(left, right));
 
     // 빈 글머리와 첫 하위 블록 사이에 빈 줄을 넣으면 하위 블록이 항목 밖으로 나간다.
     internal static bool NeedsSingleBreak(Block left, Block right) =>

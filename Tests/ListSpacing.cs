@@ -151,8 +151,67 @@ static class ListSpacing
         Check(empty, "- \n  - 자식\n\n- 형제", 2);
 
         EmptyItemSpacing();
+        IndentEmptyItem();
         FillEmptyItem();
         TableAfterNestedParagraph();
+    }
+
+    private static void IndentEmptyItem()
+    {
+        foreach (var (parent, child) in new[]
+        {
+            ("- 하나", "  - "), ("+ 하나", "  + "), ("* 하나", "  * "),
+            ("5. 하나", "   1. "), ("1) 하나", "   1) "),
+            ("> - 하나", ">   - "), ("- 앞\n- 하나", "  - "), ("- 부모\n  - 하나", "    - ")
+        })
+        {
+            var e = new Editor(Markdown.ReadFile(parent));
+            e.Move(e.Doc.Text.Length);
+            e.Enter();
+            e.Indent();
+            string prefix = parent + "\n" + child;
+            Eq(e.ListGapBefore(e.Row), ListGap.Tight, "빈 항목을 들여쓴 직후에도 촘촘한 간격 유지");
+            Check(e, prefix + "&#160;");
+            e.Insert("가");
+            Check(e, prefix + "가");
+            e.Delete(true);
+            Check(e, prefix + "&#160;");
+        }
+
+        const string saved = "- 하나\r\n  - &#160;\r\n- 다음";
+        var reopened = new Editor(Markdown.ReadFile(saved));
+        reopened.Move(reopened.Doc.Start(1));
+        Eq(reopened.Current.Length, 0, "다시 연 빈 하위 항목에 자리 표시자가 남지 않음");
+        reopened.Insert(" ");
+        Check(reopened, saved.Replace("&#160;", "&nbsp;"));
+        reopened.Undo();
+        reopened.Indent(outdent: true);
+        Check(reopened, "- 하나\r\n- \r\n- 다음");
+        reopened.Undo();
+        reopened.Enter();
+        Check(reopened, "- 하나\r\n- \r\n- 다음");
+        reopened.Undo();
+        reopened.Move(0);
+        reopened.ToggleListSpacing();
+        Check(reopened, "- 하나\r\n\r\n  - \r\n\r\n- 다음", 1, 2);
+        reopened.ToggleListSpacing();
+        Check(reopened, saved);
+
+        const string nested = "- 하나\n  - &#160;\n    - &#160;";
+        var chain = new Editor(Markdown.Read(nested));
+        Eq(chain.Doc.Text, "하나\n\n", "연달아 중첩한 빈 항목도 공백 없이 복원");
+        Check(chain, nested);
+        var numbered = new Editor(Markdown.Read("- 하나\n  - 둘\n\n    5. 다섯"));
+        numbered.Select(numbered.Doc.Start(1), numbered.Doc.Start(1) + 1);
+        numbered.Delete(true);
+        Check(numbered, "- 하나\n  - &#160;\n\n    5. 다섯", 2);
+        foreach (string source in new[] { "- &#160;", "- 하나\n  - 둘\n  - &#160;", "- 하나\n\n  - &#160;",
+            "- 하나\n  - [ ] &#160;", "- 하나\n  - &#160;뒤" })
+            Eq(Markdown.Read(source).Blocks[^1].Text.StartsWith('\u00a0'), true, "다른 위치의 숫자 참조는 문자로 유지");
+        var space = new Editor(Markdown.Read("- 하나\n- &#160;"));
+        space.Move(space.Doc.Text.Length);
+        space.Indent();
+        Check(space, "- 하나\n  - \u00a0");
     }
 
     private static void TableAfterNestedParagraph()

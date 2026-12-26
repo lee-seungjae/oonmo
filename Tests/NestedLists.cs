@@ -77,7 +77,7 @@ static class NestedLists
         bullet.Enter();
         Check(bullet, "  - **가**\n  - \n  - 나", 0, 0, 0);
         bullet.Indent();
-        Check(bullet, "  - **가**\n\n    - \n  - 나", 0, 1, 0);
+        Check(bullet, "  - **가**\n    - &#160;\n  - 나", 0, 1, 0);
 
         var task = new Editor(Markdown.ReadFile("   -  [ ] 가\n   - [x] 나"));
         task.Check(0);
@@ -339,7 +339,7 @@ static class NestedLists
         var empty = Type("- 부모");
         empty.Enter();
         empty.Indent();
-        Check(empty, "- 부모\n\n  - ", 0, 1);
+        Check(empty, "- 부모\n  - &#160;", 0, 1);
         empty.Select(0, 2);
         empty.Delete(true);
         Check(empty, "- \n  - ", 0, 1);

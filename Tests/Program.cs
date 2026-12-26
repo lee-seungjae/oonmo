@@ -636,6 +636,18 @@ RunDesktop((lifetime, window) =>
     GitHubLayout.Document(window, Open);
     GitHubLayout.Resize(window, Open);
     GitHubLayout.Table(window, Open, Key);
+    window.Model.Blank();
+    foreach (char c in "- 하나") Text(c.ToString());
+    Key(PhysicalKey.Enter);
+    Key(PhysicalKey.Tab);
+    double ChildGap() => workspace.GetBlockBounds(1).Y - workspace.GetBlockBounds(0).Bottom;
+    Eq(ChildGap(), 0d, "Tab 직후 빈 자식과 부모 사이에 여백 없음");
+    window.Ime.Compose("ㄱ", 1);
+    Eq(ChildGap(), 0d, "첫 글자 조합 중에도 자식 위치 유지");
+    window.Ime.CommitComposition("가");
+    Eq((workspace.Editor.Current.Text, ChildGap()), ("가", 0d), "첫 글자 확정 후 자식 위치 유지");
+    Key(PhysicalKey.Backspace);
+    Eq((workspace.Editor.Current.Text, ChildGap()), ("", 0d), "다시 비워도 자식 위치 유지");
     Open(ListSpacing.Sample);
     Element SpacingButton() => window.Get("ListSpacingButton");
     double ItemY(int i) => workspace.GetTextBounds(workspace.Editor.Doc.Start(i), 1).Y;

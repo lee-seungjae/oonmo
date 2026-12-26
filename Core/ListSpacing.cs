@@ -60,9 +60,12 @@ public sealed partial class Editor
             At = new Group?[doc.Blocks.Count];
             Before = new Group?[doc.Blocks.Count];
             var active = new List<Group?>();
+            Block? previous = null;
             for (int i = 0; i < doc.Blocks.Count; i++)
             {
-                var right = doc.Blocks[i];
+                var left = previous;
+                var right = Markdown.WithEmptyChildPlaceholder(left, doc.Blocks[i]);
+                previous = right;
                 int shared = right.Path.Shared();
                 active.RemoveRange(shared, active.Count - shared);
                 for (int d = shared; d < right.Path.Length; d++)
@@ -74,11 +77,10 @@ public sealed partial class Editor
 
                 // 마지막으로 공유한 단계가 목록이면 형제 사이, 항목이면 항목의 직계 블록 사이다.
                 // 하위 목록에서 상위 형제로 돌아올 때도 이 경계는 상위 목록에만 속한다.
-                if (shared == 0) continue;
+                if (shared == 0 || left == null) continue;
                 int level = shared - 1;
                 if (right.Path[level].Kind == ContainerKind.Item) level--;
                 if (active[level] is not { } owner) continue;
-                var left = doc.Blocks[i - 1];
                 if (Markdown.NeedsSingleBreak(left, right)) continue;
                 Before[i] = owner;
                 owner.Gaps.Add(i - 1);
