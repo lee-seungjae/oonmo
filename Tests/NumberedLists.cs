@@ -127,9 +127,55 @@ static class NumberedLists
         Eq(Markdown.Read("1000000000. 가").Blocks.Single().Kind, Kind.Body, "10자리 시작 번호는 본문 유지");
     }
 
+    private static void RestartLongNumbers()
+    {
+        foreach (char symbol in ".)")
+        {
+            string first = $"999999999{symbol} 가";
+            var original = Markdown.ReadFile($"{first}\n1{symbol} 나\n1{symbol} 다");
+            var editor = new Editor(original);
+            editor.Select(2, 3);
+            Check(new Editor(editor.CopySelection()), $"1{symbol} 나", 1);
+            editor.Select(5, 2);
+            Check(new Editor(editor.CopySelection()), $"1{symbol} 나\n2{symbol} 다", 1, 2);
+            Eq((editor.Doc, editor.CanUndo), (original, false), "복사할 때 원래 목록과 실행 취소 기록 유지");
+            editor.Select(0, 5);
+            Check(new Editor(editor.CopySelection()), $"{first}\n1{symbol} 나\n1{symbol} 다", 999999999, 1000000000, 1000000001);
+
+            foreach (var (kind, middle) in new[]
+            {
+                (Kind.Body, "\n나"), (Kind.Bullet, "- 나"), (Kind.Task, "- [ ] 나")
+            })
+            {
+                editor.Move(2);
+                editor.SetKind(kind);
+                Eq(editor.Current.Kind, kind, "10자리 항목의 종류 변환");
+                Check(editor, $"{first}\n{middle}\n1{symbol} 다", 999999999, 1);
+                editor.Undo();
+                Eq((editor.Doc, editor.Caret), (original, 2), "종류 변환과 번호 변경을 한 번에 취소");
+            }
+        }
+
+        var parent = new Editor(Markdown.ReadFile("999999999. 가\n1. 나\n   - 자식\n1. 다"));
+        parent.Select(2, parent.Doc.Text.Length);
+        Check(new Editor(parent.CopySelection()), "1. 나\n   - 자식\n2. 다", 1, 2);
+        parent.Move(2);
+        parent.SetKind(Kind.Bullet);
+        Check(parent, "999999999. 가\n- 나\n  - 자식\n1. 다", 999999999, 1);
+        var quote = new Editor(Markdown.ReadFile("> 999999999) 가\n> 1) [x] 나\n> 1) 다"));
+        quote.Select(2, 5);
+        Eq(Markdown.Write(quote.CopySelection()), "1) [x] 나\n2) 다", "인용에서 복사한 번호와 체크 상태 유지");
+        var nested = new Editor(Markdown.ReadFile("- 부모\n\n  999999998. 가\n  1. 나\n  1. 다"));
+        nested.Select(nested.Doc.Start(2), nested.Doc.Text.Length);
+        Check(new Editor(nested.CopySelection()), "999999999. 나\n1. 다", 999999999, 1000000000);
+        nested.Select(nested.Doc.Start(3), nested.Doc.Text.Length);
+        Check(new Editor(nested.CopySelection()), "1. 다", 1);
+    }
+
     public static void Run()
     {
         LongNumbers();
+        RestartLongNumbers();
         OrderedTasks();
         PasteAfterFirstItem();
         foreach (int start in new[] { 1, 5, 8 })

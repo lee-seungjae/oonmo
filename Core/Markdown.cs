@@ -543,9 +543,7 @@ public static partial class Markdown
             (!number.Success || int.Parse(number.ValueSpan) == 1);
     }
 
-    // GFM은 첫 번호부터 순서대로 센다. 10자리부터는 1로 쓰고 들여쓰기도 그 폭으로 계산한다.
-    private static string OrderedMarker(ItemMarker marker) =>
-        $"{(marker.Number > ListInfo.MaxFirst ? 1 : marker.Number)}{marker.Symbol}";
+    private static string OrderedMarker(ItemMarker marker) => $"{marker.MarkdownNumber}{marker.Symbol}";
 
     // 첫 줄에는 새 항목의 기호를, 그 뒤에는 같은 폭의 들여쓰기를 쓴다.
     private static (string First, string Following) Prefixes(Block b, int? levels = null, List<int>? widths = null)

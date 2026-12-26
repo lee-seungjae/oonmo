@@ -55,6 +55,9 @@ public readonly record struct ItemMarker(int Level, char Symbol, int Number, boo
 {
     public bool Ordered => Symbol is '.' or ')';
     public Kind Style => Done.HasValue ? Kind.Task : Ordered ? Kind.Number : Kind.Bullet;
+
+    // 표시 번호는 계속 증가하지만 GFM에 쓸 번호와 새 목록의 시작 번호는 9자리까지다.
+    internal int MarkdownNumber => Number > ListInfo.MaxFirst ? 1 : Number;
 }
 
 internal static class ContainerPaths

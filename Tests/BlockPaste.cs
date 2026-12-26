@@ -159,6 +159,9 @@ static class BlockPaste
             ("5. 가\r\n\r\n6. 나\r\n", 0, 1, "- x", "5. 가\r\n- x\r\n\r\n6. 나\r\n"),
             ("5. 가\n   - 자식\n6. 나", 0, 1, "- x", "5. 가\n   - 자식\n- x\n6. 나"),
             ("999999998. 가\n1. 나", 0, 1, "- x", "999999998. 가\n- x\n999999999. 나"),
+            ("999999999. 가\n1. 나", 0, 1, "- x", "999999999. 가\n- x\n1. 나"),
+            ("999999999) 가\n1) 나\n1) 다", 1, 0, "- [x] x", "999999999) 가\n- [x] x\n1) 나\n2) 다"),
+            ("999999999. 가\n1. 나\n1. 다", 1, 1, "- x", "999999999. 가\n1. 나\n- x\n1. 다"),
             ("5. 가\n6. 나\n7. 다", 1, 1, "- x", "5. 가\n6. 나\n- x\n7. 다"),
             ("5. \n6. 나\n7. 다", 0, 0, "- x", "- x\n5. 나\n6. 다"),
             ("8) 가\n9) 나", 0, 1, "1. x", "8) 가\n1. x\n9) 나"),
@@ -186,14 +189,10 @@ static class BlockPaste
             Eq(Markdown.Write(editor.Doc), expected, "붙여넣기 다시 실행 후 목록 경계 보존");
         }
 
-        var limit = Markdown.ReadFile("999999999. 가\n1. 나");
-        var atLimit = new Editor(limit);
-        atLimit.Move(1);
-        bool rejected = false;
-        try { atLimit.Paste("- x"); }
-        catch (InvalidDataException ex) { rejected = ex.Message.Contains("9자리"); }
-        Eq((rejected, atLimit.Doc, atLimit.Caret, atLimit.CanUndo), (true, limit, 1, false),
-            "분리한 목록의 시작 번호가 10자리면 제한을 안내하고 문서와 편집 상태 유지");
+        var replace = new Editor(Markdown.ReadFile("999999999. 가\n1. 나\n1. 다"));
+        replace.Select(2, 3);
+        replace.Paste("- 교체");
+        Check(replace, "999999999. 가\n- 교체\n1. 다");
     }
 
     private static void IndentedCodeAfterList()

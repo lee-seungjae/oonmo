@@ -71,6 +71,15 @@ internal static class SlashMenuTests
         w.Click("TaskButton");
         Eq(Markdown.Write(editor.Doc), "  - 가\n  - [ ] 나\n  - 다", "툴바로 중간 항목을 바꿔도 뒤 형제 유지");
 
+        editor = Open("999999999. 가\n1. 나\n1. 다");
+        editor.Move(editor.Doc.Start(1));
+        before = editor.Doc;
+        w.TextInput("/todo");
+        Key(PhysicalKey.Enter);
+        Eq(Markdown.Write(editor.Doc), "999999999. 가\n- [ ] 나\n1. 다", "슬래시로 10자리 항목을 바꾸면 뒤 목록은 1부터 시작");
+        model.Undo();
+        Eq((editor.Doc, editor.CanUndo), (before, false), "슬래시 입력과 목록 분리를 한 번에 취소");
+
         editor = Open("아래");
         w.TextInput("/구분선");
         w.Click("SlashRule");

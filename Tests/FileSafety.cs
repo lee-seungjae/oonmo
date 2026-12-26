@@ -40,6 +40,8 @@ static class FileSafety
         Reject(text, root => root["Blocks"]![0]!["Lines"]![0]!["Eol"] = "XYZ", "줄 끝");
         Reject(text, root => root["Blocks"]![0]!["Runs"]![0]!["Marks"] = 9999, "서식 비트");
         Reject(text, root => root["Blocks"]![0]!["UnclosedFence"] = "~~~", "본문 펜스");
+        Reject("1. 가", root => root["Blocks"]![0]!["Path"]![0]!["List"]!["First"] = 1000000000, "10자리 시작 번호");
+        Eq(Restore(Markdown.ReadFile("999999999. 가\n1. 나")).Blocks[1].Number, 1000000000, "정상적인 10자리 표시 번호 복원");
         const string fences = "> ~~~\n> 가\n\n```cs\n나";
         Reject(fences, root => root["Verbatim"] = "~~~\n가", "원문과 개수가 다른 펜스");
         Reject(fences, root => root["Blocks"]![0]!["UnclosedFence"] = "```", "열린 기호와 다른 펜스");

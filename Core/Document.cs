@@ -173,6 +173,13 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     public string NumberMarker => $"{Number}{NumberDelimiter}";
     public bool IsImageParagraph => Leaf == Kind.Body && Content.OnlyImage != null;
 
+    // 복사하거나 분리한 목록은 해당 깊이의 글머리로 다시 연다.
+    internal PathStep ListStartAt(int itemLevel)
+    {
+        var marker = Markers.First(m => m.Level == itemLevel);
+        return PathStep.ListStart(new(marker.Symbol, marker.MarkdownNumber));
+    }
+
     // 편집 명령에서 쓰는 기존 문단 스타일은 내용 종류와 가장 안쪽 단계에서 구한다.
     public Kind Kind => Leaf != Kind.Body ? Leaf :
         Path is [.., { Kind: ContainerKind.Quote }] ? Kind.Quote :
@@ -413,11 +420,7 @@ public sealed record Document
             if (end < Blocks.Count && Blocks[end].Path.Shared() == level)
             {
                 var next = Blocks[end];
-                var marker = next.Markers.First(m => m.Level == level);
-                blocks[newEnd] = next with
-                {
-                    Path = next.Path.SetItem(level - 1, PathStep.ListStart(new(marker.Symbol, marker.Number)))
-                };
+                blocks[newEnd] = next with { Path = next.Path.SetItem(level - 1, next.ListStartAt(level)) };
             }
         }
     }
@@ -469,15 +472,12 @@ public sealed record Document
             if (keep < shared)
             {
                 var open = OpenAt(old);
-                if (added > 0 && keep + 1 == shared && open[keep].List is { Ordered: true } list)
+                if (added > 0 && keep + 1 == shared && open[keep].List is { Ordered: true })
                 {
-                    // 첫 항목이 교체 범위 밖이거나 같은 경로로 남으면 뒤쪽 목록은 분리 전 표시 번호로 시작한다.
+                    // 첫 항목이 교체 범위 밖이거나 같은 경로로 남으면 뒤쪽 형제의 글머리로 다시 시작한다.
                     int first = ContainerStart(old, keep);
                     if (first < start || first == start && blocks[start].Path.SequenceEqual(Blocks[start].Path))
-                    {
-                        int number = Blocks[old].Markers.First(m => m.Level == shared).Number;
-                        open = open.SetItem(keep, PathStep.ListStart(list with { First = number }));
-                    }
+                        open = open.SetItem(keep, Blocks[old].ListStartAt(shared));
                 }
                 blocks[right] = blocks[right] with { Path = [.. path[..keep], .. open[keep..]] };
                 PromoteChildren(blocks, old, right, Math.Max(keep, surviving));

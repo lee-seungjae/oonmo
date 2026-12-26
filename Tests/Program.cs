@@ -723,6 +723,27 @@ RunDesktop((lifetime, window) =>
     Eq(window.Clipboard!.GetTextAsync().GetAwaiter().GetResult(), "숙소\n교통", "외부 복사에 목록 여백과 기호 제외");
     Key(PhysicalKey.KeyZ, ctrl);
     Eq(Markdown.Write(workspace.Editor.Doc), "- 준비\n- [x] 숙소\n- [ ] 교통", "다중 선택 들여쓰기 한 번에 취소");
+    const string longList = "999999999. 가\n1. 나\n1. 다";
+    Open(longList);
+    workspace.Editor.Select(2, 3);
+    Key(PhysicalKey.KeyC, ctrl);
+    Eq(window.Clipboard.GetTextAsync().GetAwaiter().GetResult(), "나", "10자리 번호를 제외한 항목 글자 복사");
+    Key(PhysicalKey.KeyX, ctrl);
+    Eq(workspace.Editor.Doc.Text, "가\n\n다", "10자리 번호 항목 잘라내기");
+    Key(PhysicalKey.KeyZ, ctrl);
+    Eq((Markdown.Write(workspace.Editor.Doc), workspace.Editor.SelectedText), (longList, "나"), "잘라내기 취소와 선택 복원");
+    workspace.Editor.Move(2);
+    Key(PhysicalKey.Backspace);
+    Eq((workspace.Editor.Current.Kind, workspace.Editor.Doc.Blocks[2].Number), (Kind.Body, 1),
+        "Backspace로 글머리를 지우면 뒤쪽 목록은 1부터 시작");
+    Key(PhysicalKey.KeyZ, ctrl);
+    workspace.Editor.Move(1);
+    Key(PhysicalKey.Enter, ctrl);
+    Eq((workspace.Editor.Current.Kind, workspace.Editor.Doc.Blocks[2].Number, workspace.Editor.Doc.Blocks[3].Number),
+        (Kind.Body, 1, 2), "Ctrl+Enter로 분리한 목록의 번호");
+    window.Model.Blank();
+    Key(PhysicalKey.KeyV, ctrl);
+    Eq(Markdown.Write(workspace.Editor.Doc), "1. 나", "잘라낸 항목을 빈 문서에 붙여넣으면 1부터 시작");
     Notifications.Window(window, ime);
     Open("```\ncode\n```");
     ClickAt(Center(window.Get("BoldButton")));

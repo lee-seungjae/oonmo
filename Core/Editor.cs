@@ -523,8 +523,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         ImmutableArray<PathStep> Fragment(int i)
         {
             var path = (i == first ? open : Doc.Blocks[i].Path)[cut..];
-            if (i == first && path is [{ List: { Ordered: true } info }, ..] && head.ItemLevel >= 0)
-                path = path.SetItem(0, PathStep.ListStart(info with { First = head.Markers.First(m => m.Level == cut + 1).Number }));
+            if (i == first && path is [{ List.Ordered: true }, ..] && head.ItemLevel >= 0)
+                path = path.SetItem(0, head.ListStartAt(cut + 1));
             return path;
         }
         string CopiedGap(int i)
@@ -768,15 +768,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 if (i == j && !target.IsEmpty && !(first.IsList && paste.Blocks[0].IsList))
                     right = right with { Path = target.Continued() };
                 if (i < j) right = right with { Path = Doc.AfterRemoval(i + 1, j).Path };
-                // 남은 형제 항목은 원래 기호와 표시 번호로 다시 연다. 같은 기호라면
+                // 남은 형제 항목은 원래 글머리로 다시 연다. 같은 기호라면
                 // JoinLists가 붙여넣은 목록과 합쳐서 번호를 이어 준다.
                 int shared = right.Path.Shared();
                 if (shared > 0 && right.Path[shared - 1].Kind == ContainerKind.List)
-                {
-                    var marker = last.Markers.First(m => m.Level == shared);
-                    var list = PathStep.ListStart(new(marker.Symbol, marker.Number));
-                    right = right with { Path = right.Path.SetItem(shared - 1, list) };
-                }
+                    right = right with { Path = right.Path.SetItem(shared - 1, last.ListStartAt(shared)) };
                 blocks.Add(Doc.Reconnect(j, right, blocks[^1]));
             }
         }
@@ -1187,9 +1183,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             {
                 blocks.AddRange(Doc.Blocks.GetRange(through, end - through));
                 var next = Doc.Blocks[end];
-                var old = Doc.OpenAt(end)[tail.ItemLevel - 1].List!;
-                blocks.Add(next with { Path = next.Path.SetItem(tail.ItemLevel - 1,
-                    PathStep.ListStart(old with { First = next.Number })) });
+                blocks.Add(next with { Path = next.Path.SetItem(tail.ItemLevel - 1, next.ListStartAt(tail.ItemLevel)) });
                 through = end + 1;
             }
         }
