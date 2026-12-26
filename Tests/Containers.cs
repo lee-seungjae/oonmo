@@ -24,8 +24,70 @@ static class Containers
             doc.Blocks.Select(b => (b.Leaf, b.Language, b.Cell))), true, $"블록 종류와 표 속성 유지 {saved}");
     }
 
+    private static void NestedListShortcuts()
+    {
+        static Editor Nest(string source, string keys)
+        {
+            var edit = new Editor(Markdown.ReadFile(source));
+            int index = edit.Doc.Blocks.FindIndex(b => b.Text == "부모");
+            int end = edit.Doc.SubtreeEnd(index);
+            int at = edit.Doc.Start(index);
+            edit.Move(at);
+            foreach (char c in keys) edit.Insert(c.ToString());
+            Eq(edit.Doc.SubtreeEnd(index), end, $"목록 단축 입력 후 부모와 자손을 한 항목으로 유지 {keys}{source}");
+            Eq(edit.Caret, at, "단축 입력 후 부모의 첫 글자 앞에 캐럿 유지");
+            RoundTrip(edit.Doc);
+            return edit;
+        }
+
+        const string source = "- 부모\n  - 자식\n- 둘째";
+        const string expected = "- - 부모\n    - 자식\n- 둘째";
+        var edit = Nest(source, "- ");
+        Eq(Markdown.Write(edit.Doc), expected, "새 글머리 폭만큼 자식도 들여쓰기");
+        edit.Undo();
+        Eq((edit.Doc.Text, edit.Doc.SubtreeEnd(0), edit.Current.Depth), ("- 부모\n자식\n둘째", 2, 0),
+            "목록 변환만 취소하면 입력한 기호와 원래 자식 관계 복원");
+        edit.Redo();
+        Eq(Markdown.Write(edit.Doc), expected, "목록 단축 입력 다시 실행");
+        edit.ToggleListSpacing();
+        Eq(Markdown.Write(edit.Doc), "- - 부모\n\n    - 자식\n- 둘째", "간격 전환 시 옮긴 자식까지 같은 항목으로 처리");
+        RoundTrip(edit.Doc);
+        edit.Undo();
+        edit.Delete(true);
+        Eq(Markdown.Write(edit.Doc), source, "맨 앞에서 내어쓰면 자식과 함께 원래 깊이로 이동");
+        edit.Undo();
+        edit.Select(0, edit.Doc.Text.Length);
+        var paste = new Editor(Markdown.Read(""));
+        paste.Paste(edit.CopySelection());
+        Eq(Markdown.Write(paste.Doc), expected, "전체 복사와 붙여넣기 후 중첩 유지");
+        RoundTrip(paste.Doc);
+        Eq(Markdown.Write(Nest(source, "- - ").Doc), "- - - 부모\n      - 자식\n- 둘째", "연속으로 두 단계 중첩");
+
+        foreach (string key in new[] { "- ", "+ ", "* ", "1. ", "2. ", "1) " })
+        foreach (string raw in new[]
+        {
+            source, "* 앞\n* 부모\n  - [x] 자식\n    - 손자\n* 뒤", "+ 부모\n\n  + 자식\n\n+ 둘째",
+            "9. 부모\n   1) 자식\n10. 둘째", "> 1) 부모\r\n>    - 자식\r\n> 2) 둘째",
+            "- 위\n  - 부모\n    - 자식\n  - 옆\n- 뒤"
+        })
+        {
+            var nested = Nest(raw, key);
+            Eq(nested.Doc.Blocks[nested.Row + 1].Depth, nested.Current.Depth + 1, "직계 자식의 상대 깊이 유지");
+        }
+
+        var branch = Nest("- 부모\n\n  후속 문단\n\n  > 인용\n\n  | 열 |\n  | --- |\n  | 값 |\n\n" +
+            "  ~~~cs\n  코드\n  ~~~\n\n  - 자식\n\n- 둘째", "2) ");
+        Eq(branch.Doc.SubtreeEnd(0), branch.Doc.Blocks.Count - 1, "표와 코드까지 옮기고 다음 형제는 제외");
+        Eq(branch.Doc.Blocks[^1].Depth, 0, "뒤 형제의 원래 깊이 유지");
+        var task = new Editor(Markdown.ReadFile("- [ ] 부모\n  - 자식"));
+        task.Insert("- ");
+        Eq((task.Current.Kind, task.Current.Text, task.Doc.Blocks[1].Depth), (Kind.Task, "- 부모", 1),
+            "작업 항목에서는 목록 단축 입력을 글자로 유지");
+    }
+
     public static void Structure()
     {
+        NestedListShortcuts();
         Continuations();
         foreach (var (source, expected) in new[] { ("> - 본문", "Q*/L*/I*"), ("- > 본문", "L*/I*/Q*"),
             ("> > 본문", "Q*/Q*"), ("> # 본문", "Q*") })

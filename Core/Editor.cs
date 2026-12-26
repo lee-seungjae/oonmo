@@ -894,10 +894,22 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 Kind.Task when row.IsList => body with { Path = row.Path.SetItem(row.ItemLevel, PathStep.Item(done)) },
                 _ => body.As(kind.Value, done)
             };
-            if (row.IsList && kind is Kind.Number or Kind.Bullet)
-                block = block with { Path = [.. row.Path, .. block.Path[^2..]] };
             int pos = Caret - at;
-            if (kind == Kind.Rule)
+            if (row.IsList && kind is Kind.Number or Kind.Bullet)
+            {
+                // 새 목록과 항목을 부모에서 열고, 후속 문단과 모든 자손은 그 단계를 이어받는다.
+                var nested = block.Path[^2..];
+                var continued = nested.Continued();
+                int end = Doc.SubtreeEnd(i);
+                var branch = new List<Block>(end - i) { block with { Path = [.. row.Path, .. nested] } };
+                for (int j = i + 1; j < end; j++)
+                {
+                    var child = Doc.Blocks[j];
+                    branch.Add(child with { Path = child.Path.InsertRange(row.Path.Length, continued) });
+                }
+                Apply(new(Doc.Change(i, branch.Count, branch), pos, pos));
+            }
+            else if (kind == Kind.Rule)
             {
                 var rule = block with { Eol = Doc.NewLine };
                 Apply(new(Doc.Change(i, 1, rule, new Block(Kind.Body, Rich.Plain(""), row.Eol) { Path = row.Path.Continued() }), pos + 1, pos + 1));

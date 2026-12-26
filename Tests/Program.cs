@@ -671,6 +671,19 @@ RunDesktop((lifetime, window) =>
     Eq(workspace.GetTextBounds(workspace.Editor.Doc.Start(1)).X, childX, "손자를 원래 자식 위치에 표시");
     Key(PhysicalKey.KeyZ, ctrl);
     Eq(workspace.GetTextBounds(workspace.Editor.Doc.Start(2)).X > childX, true, "실행 취소로 손자의 들여쓰기 복원");
+    Open("- 부모\n  - 자식\n- 둘째");
+    Text("-");
+    Text(" ");
+    void CheckNestedShortcut()
+    {
+        float Left(int index) => workspace.GetTextBounds(workspace.Editor.Doc.Start(index)).X;
+        Eq(Left(2) < Left(0) && Left(0) < Left(1), true, "목록 단축 입력 후 자식을 부모보다 한 단계 안쪽에 표시");
+    }
+    CheckNestedShortcut();
+    Key(PhysicalKey.KeyS, ctrl);
+    Eq(Encoding.UTF8.GetString(files.NextOpen!.ReadAllBytes()), "- - 부모\n    - 자식\n- 둘째", "중첩 단축 입력 후 자식 들여쓰기 저장");
+    window.Model.LoadFixture();
+    CheckNestedShortcut();
     Open("1. [ ] 일\n2. [x] 이");
     var taskText = workspace.GetTextBounds(0);
     ClickAt(InEditor(new Point(taskText.X - 20, taskText.Center.Y)));
