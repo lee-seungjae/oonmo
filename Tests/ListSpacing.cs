@@ -6,6 +6,7 @@ static class ListSpacing
     internal const string Sample = "# markdown `test`\n\n\n- ㅎㅎ\n  - 하나둘\n    - 셋넷\n\n" +
         "- 루즈리스트.\n\n  - 루즈.\n\n    - 루우우우즈.\n\n&nbsp;\n\n- 이건 루즈아님.\n  - 아니야 루즈가.";
     internal const string Multiple = "- 첫 문단\n\n  후속 문단\n- 다음 항목";
+    internal const string WithTable = "- 항목\n\n  | A |\n  |---|\n  | 1 |\n- 둘째";
 
     private static void Check(Editor editor, string expected, params int[] wide)
     {
@@ -151,6 +152,48 @@ static class ListSpacing
 
         EmptyItemSpacing();
         FillEmptyItem();
+        TableAfterNestedParagraph();
+    }
+
+    private static void TableAfterNestedParagraph()
+    {
+        string quoted = WithTable.Replace("- 항목", "- > 항목");
+        foreach (bool spacingFirst in new[] { false, true })
+        {
+            var editor = new Editor(Markdown.ReadFile(WithTable));
+            if (spacingFirst)
+            {
+                editor.ToggleListSpacing();
+                Check(editor, WithTable.Replace("\n\n", "\n"));
+            }
+            editor.ToggleQuote();
+            Eq((editor.IsLooseList, editor.CanToggleListSpacing), (true, false), "인용을 끝내고 표를 시작하려면 빈 줄이 필요");
+            editor.ToggleListSpacing();
+            Check(editor, quoted, 1, 3);
+            editor.Undo();
+            Eq(editor.CanToggleListSpacing, true, "인용 전환을 취소하면 간격 전환 가능");
+            editor.Redo();
+            Check(editor, quoted, 1, 3);
+        }
+
+        var numbered = new Editor(Markdown.ReadFile("1. 항목\r\n   | A | B |\r\n   |---|---|\r\n   | 1 | 2 |\r\n2. 둘째"));
+        numbered.ToggleQuote();
+        Check(numbered, "1. > 항목\r\n\r\n   | A | B |\r\n   |---|---|\r\n   | 1 | 2 |\r\n2. 둘째", 1, 5);
+
+        string nested = WithTable.Replace("- 항목", "- 항목\n  - 자식");
+        var parent = new Editor(Markdown.ReadFile(nested));
+        Eq(parent.CanToggleListSpacing, false, "하위 목록의 마지막 문단에 표가 합쳐지지 않도록 상위 간격 고정");
+        parent.ToggleListSpacing();
+        Check(parent, nested, 1, 2, 4);
+
+        foreach (string end in new[] { "- # 제목", "> 인용\n  >", "~~~\n  코드\n  ~~~" })
+        {
+            string source = WithTable.Replace("- 항목", "- 항목\n  " + end);
+            var safe = new Editor(Markdown.Read(source));
+            Eq(safe.CanToggleListSpacing, true, "앞 블록이 이미 끝났으면 표 앞의 빈 줄 제거 가능");
+            safe.ToggleListSpacing();
+            Check(safe, source.Replace("\n\n", "\n"));
+        }
     }
 
     private static void FillEmptyItem()

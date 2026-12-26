@@ -1082,6 +1082,13 @@ public static partial class Markdown
         if (left.Cell != null || right.Cell != null)
         {
             if (left.Source == null || right.Source == null) return true;
+            // 인용이나 하위 목록을 벗어나 바로 표를 쓰면 머리글이 앞 문단의 연속 줄로 읽힌다.
+            // 새 글머리나 인용 기호로 표를 시작하거나 빈 인용 줄로 문단을 끝냈으면 구분이 된다.
+            if (right.Cell is { First: true } && left.Leaf == Kind.Body && HasItemContent(left))
+            {
+                int shared = right.Path.Shared();
+                return right.Path.Length == shared + 1 && left.Path.Length > shared && OuterGapStart(left, shared) == 0;
+            }
             // 원문이 있는 표를 붙여넣어도 같은 목록·인용 안의 다음 문단이 표 행으로 읽히면 빈 줄이 필요하다.
             return right.Leaf == Kind.Body && left.Path.Length == right.Path.Length + 1 &&
                 right.Path.Shared() == right.Path.Length &&

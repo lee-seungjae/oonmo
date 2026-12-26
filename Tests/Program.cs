@@ -623,6 +623,14 @@ RunDesktop((lifetime, window) =>
     ClickAt(Center(SpacingButton()));
     Eq((window.Visible("ToolbarTooltip"), SpacingButton().IsDisabled), (false, true), "비활성 버튼 클릭 시 안내만 닫힘");
     window.Resize(spacingWidth);
+    Open(ListSpacing.WithTable);
+    ClickAt(Center(SpacingButton()));
+    Eq(workspace.Editor.IsLooseList, false, "일반 문단 뒤의 표는 간격 좁히기 가능");
+    ClickAt(Center(window.Get("QuoteButton")));
+    Eq((SpacingButton().IsDisabled, SpacingButton().HasClass("linked")), (true, true), "인용 전환 직후 표 앞의 필수 간격 표시");
+    ClickAt(Center(SpacingButton()));
+    Eq(Markdown.ReadFile(Markdown.Write(workspace.Editor.Doc)).Blocks.Count(b => b.Cell != null), 2,
+        "도구 모음에서 인용과 간격을 바꾼 뒤에도 표의 두 셀 유지");
     Open("- 하나\n- > - 둘");
     Key(PhysicalKey.KeyA, ctrl);
     ClickAt(Center(window.Get("ParagraphButton")));
