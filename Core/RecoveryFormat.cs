@@ -10,11 +10,6 @@ public static class RecoveryFormat
 {
     private const Mark KnownMarks = Mark.Bold | Mark.Italic | Mark.Strike | Mark.Code | Mark.Superscript | Mark.Subscript;
 
-    private static readonly JsonSerializerOptions ReadOptions = new()
-    {
-        RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true
-    };
-
     private static bool ValidFence(Paragraph block, string marker, bool hasOriginal)
     {
         if (block.Kind != Kind.Code || block.IndentedCode || marker.Length < 3 ||
@@ -25,24 +20,24 @@ public static class RecoveryFormat
     }
 
     // 문서별 이미지 폴더를 도입하기 전의 복구본에는 문서 이름이 없다.
-    private sealed record Picture(string Alt, string Target, string Title, string? Directory, int? Width, int? Data,
+    internal sealed record Picture(string Alt, string Target, string Title, string? Directory, int? Width, int? Data,
         string? DocumentName = null, string? SourceTarget = null, bool Angled = false, string? Reference = null);
     // KeyStart는 키 밖이면 null, 새 키의 첫 구간이면 true, 같은 키의 서식이 달라지면 false다.
-    private sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
+    internal sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
         string? LinkTitle = null, bool LinkAngled = false, bool AutoLink = false, string? LinkSourceUrl = null,
         bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false);
-    private sealed record Cell(int Column, bool Header, ColumnAlignment Alignment, string? Divider, string? Extra);
-    private sealed record OldParagraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source,
+    internal sealed record Cell(int Column, bool Header, ColumnAlignment Alignment, string? Divider, string? Extra);
+    internal sealed record OldParagraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source,
         bool Done, int Number, string Language, int Depth, ImmutableArray<SourceLine> Lines, Cell? Cell,
         string? UnclosedFence, char NumberDelimiter, int OriginalNumber, int OriginalParentColumn, bool OriginalTightStart);
-    private sealed record OldBody(string NewLine, string Preamble, OldParagraph[] Blocks);
-    private sealed record Paragraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source, string Language,
+    internal sealed record OldBody(string NewLine, string Preamble, OldParagraph[] Blocks);
+    internal sealed record Paragraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source, string Language,
         ImmutableArray<SourceLine> Lines, string? UnclosedFence, bool OriginalTightStart,
         ImmutableArray<PathStep> Path, ImmutableArray<string> Margins, string? OriginalPrefix,
         string? Divider, string? Extra, bool IndentedCode = false);
     // 이전 복구본은 정의 원문을 편집 블록 사이에 따로 기록했다.
-    private sealed record DefinitionGap(int Before, string Raw, int ItemDepth = 0, bool Placeholder = false);
-    private sealed record Body(string NewLine, string Preamble, Paragraph[] Blocks,
+    internal sealed record DefinitionGap(int Before, string Raw, int ItemDepth = 0, bool Placeholder = false);
+    internal sealed record Body(string NewLine, string Preamble, Paragraph[] Blocks,
         Picture?[]? SourceImages = null, string? Verbatim = null, DefinitionGap[]? Definitions = null);
 
     public static void Write(ZipArchive archive, Document document)
@@ -79,7 +74,8 @@ public static class RecoveryFormat
             b.Divider, b.Extra, b.IndentedCode)).ToArray();
         var assets = document.IsSource ? document.SourceImages.Select(SaveImage).ToArray() : null;
         using var output = archive.CreateEntry("document.json", CompressionLevel.Fastest).Open();
-        JsonSerializer.Serialize(output, new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim));
+        var body = new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim);
+        JsonSerializer.Serialize(output, body, CoreJson.Default.Body);
     }
 
     private static Body Upgrade(OldBody old)
@@ -151,8 +147,8 @@ public static class RecoveryFormat
         var root = json.RootElement;
         bool legacy = version == 1 || version == null && root.TryGetProperty("Blocks", out var saved) &&
             saved.ValueKind == JsonValueKind.Array && saved.GetArrayLength() > 0 && saved[0].TryGetProperty("Depth", out _);
-        var body = legacy ? Upgrade(root.Deserialize<OldBody>(ReadOptions) ?? throw new InvalidDataException())
-            : root.Deserialize<Body>(ReadOptions) ?? throw new InvalidDataException();
+        var body = legacy ? Upgrade(root.Deserialize(CoreJson.Default.OldBody) ?? throw new InvalidDataException())
+            : root.Deserialize(CoreJson.Default.Body) ?? throw new InvalidDataException();
         if (body.Blocks.Length == 0 || body.NewLine is not ("\n" or "\r" or "\r\n")) throw new InvalidDataException();
         var blocks = ImmutableList.CreateBuilder<Block>();
         foreach (var b in body.Blocks)

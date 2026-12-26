@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using AwAUI.Desktop;
 using AwAUI.Imaging;
 using AwAUI.WebView;
@@ -99,7 +100,7 @@ internal static class DiagramWorker
 
         while (await Task.Run(input.ReadLine) is { Length: > 0 } line)
         {
-            var request = JsonSerializer.Deserialize<DiagramRequest>(line);
+            var request = JsonSerializer.Deserialize(line, DesktopJson.Default.DiagramRequest);
             send(await view.Render(request));
         }
     }
@@ -113,17 +114,17 @@ internal static class DiagramWorker
             slot.UpdateLayout(new NativeViewLayout(bounds, bounds, default, 0, true, scale));
         }
 
-        private async Task<T> Evaluate<T>(string script)
+        private async Task<T> Evaluate<T>(string script, JsonTypeInfo<T> type)
         {
             var result = await web.EvaluateScriptAsync(script, default);
             if (!result.Succeeded || result.JsonResult == null) throw new InvalidDataException(result.ErrorMessage);
-            return JsonSerializer.Deserialize<T>(result.JsonResult) ?? throw new InvalidDataException();
+            return JsonSerializer.Deserialize(result.JsonResult, type) ?? throw new InvalidDataException();
         }
 
         internal async Task AdjustScale()
         {
             // 호스트의 논리 좌표와 브라우저의 CSS 배율은 서로 다를 수 있다.
-            double ratio = await Evaluate<double>("window.devicePixelRatio");
+            double ratio = await Evaluate("window.devicePixelRatio", DesktopJson.Default.Double);
             if (ratio != 1) web.SetZoomFactor(1 / ratio);
         }
 
@@ -131,10 +132,10 @@ internal static class DiagramWorker
         {
             if (request.Source.Length > 50000) return DiagramResult.Failure("원문은 50,000자까지 렌더링할 수 있습니다.");
             // HTML 문자열이나 파일 경로에 원문을 넣지 않는다.
-            var args = JsonSerializer.Serialize(request.Source);
-            await Evaluate<bool>($"window.startDiagram({args}, {(request.Dark ? "true" : "false")}); true");
+            var args = JsonSerializer.Serialize(request.Source, DesktopJson.Default.String);
+            await Evaluate($"window.startDiagram({args}, {(request.Dark ? "true" : "false")}); true", DesktopJson.Default.Boolean);
             string result;
-            while ((result = await Evaluate<string>("window.diagramResult || ''")).Length == 0)
+            while ((result = await Evaluate("window.diagramResult || ''", DesktopJson.Default.String)).Length == 0)
                 await Task.Delay(8);
             using var response = JsonDocument.Parse(result);
             if (response.RootElement.TryGetProperty("error", out var error))

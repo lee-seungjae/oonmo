@@ -123,7 +123,7 @@ internal sealed class DiagramRenderer : IDiagramRenderer
             CreateNoWindow = true
         };
         if (Path.GetFileNameWithoutExtension(path).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            config.ArgumentList.Add(typeof(Program).Assembly.Location);
+            config.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
         // 숨긴 GTK 창은 뷰 크기가 0이 된다. X11 또는 XWayland가 있으면 워커만 X11을 쓰고
         // GTK가 글꼴 크기를 배율마다 다르게 반올림하지 않도록 프로세스 시작 전에 고정한다.
         if (OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) &&
@@ -166,7 +166,7 @@ internal sealed class DiagramRenderer : IDiagramRenderer
 
     private static async Task<DiagramResult> ExchangeAsync(Process process, DiagramRequest request)
     {
-        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request) + "\n");
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, DesktopJson.Default.DiagramRequest) + "\n");
         await process.StandardInput.BaseStream.WriteAsync(bytes);
         await process.StandardInput.BaseStream.FlushAsync();
         var pipe = process.StandardOutput.BaseStream;

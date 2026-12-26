@@ -36,6 +36,21 @@ static class FileSafety
         }
 
         const string text = "첫 줄\n둘째 줄\n\n다음";
+        foreach (bool missing in new[] { true, false })
+        {
+            bool rejected = false;
+            try
+            {
+                Restore(Markdown.ReadFile(text), root =>
+                {
+                    var block = root["Blocks"]![0]!.AsObject();
+                    if (missing) block.Remove("Source"); // null을 허용하지만 키는 필수다.
+                    else block["Text"] = null;
+                });
+            }
+            catch (System.Text.Json.JsonException) { rejected = true; }
+            Eq(rejected, true, missing ? "복구본의 필수 필드 누락 거부" : "복구본의 null 본문 거부");
+        }
         Reject(text, root => root["Blocks"]![0]!["Eol"] = "XYZ", "문단 간격");
         Reject(text, root => root["Blocks"]![0]!["Lines"]![0]!["Eol"] = "XYZ", "줄 끝");
         Reject(text, root => root["Blocks"]![0]!["Runs"]![0]!["Marks"] = 9999, "서식 비트");

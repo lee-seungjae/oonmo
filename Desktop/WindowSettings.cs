@@ -4,7 +4,7 @@ namespace Oonmo;
 
 internal sealed class WindowSettings(string path, Screens? screens)
 {
-    private sealed record SavedWindow(float X, float Y, float Width, float Height, bool Maximized);
+    internal sealed record SavedWindow(float X, float Y, float Width, float Height, bool Maximized);
 
     internal static WindowSettings? ForUser(Screens? screens)
     {
@@ -19,7 +19,7 @@ internal sealed class WindowSettings(string path, Screens? screens)
         try
         {
             using var stream = File.OpenRead(path);
-            var saved = JsonSerializer.Deserialize<SavedWindow>(stream);
+            var saved = JsonSerializer.Deserialize(stream, DesktopJson.Default.SavedWindow);
             if (saved is not { Width: > 0, Height: > 0 } || !float.IsFinite(saved.X) || !float.IsFinite(saved.Y)
                 || !float.IsFinite(saved.Width) || !float.IsFinite(saved.Height)) return;
             DocumentWindowLayout.Restore(window, new(new(saved.X, saved.Y), new(saved.Width, saved.Height),
@@ -72,7 +72,7 @@ internal sealed class WindowSettings(string path, Screens? screens)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            AtomicFile.Write(path, stream => JsonSerializer.Serialize(stream, saved),
+            AtomicFile.Write(path, stream => JsonSerializer.Serialize(stream, saved, DesktopJson.Default.SavedWindow),
                 tmp => File.Move(tmp, path, overwrite: true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

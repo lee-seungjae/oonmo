@@ -46,7 +46,7 @@ internal sealed class SingleInstance(string name) : IDisposable
 
     internal async Task Send(string[] paths)
     {
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(paths);
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(paths, DesktopJson.Default.StringArray);
         if (data.Length > MaxBytes) throw new InvalidDataException("파일 목록이 너무 깁니다.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         var token = timeout.Token;
@@ -86,7 +86,7 @@ internal sealed class SingleInstance(string name) : IDisposable
                     if (length is <= 0 or > MaxBytes) continue;
                     var data = new byte[length];
                     await pipe.ReadExactlyAsync(data, token);
-                    var paths = JsonSerializer.Deserialize<string[]>(data);
+                    var paths = JsonSerializer.Deserialize(data, DesktopJson.Default.StringArray);
                     if (paths == null || paths.Any(p => string.IsNullOrEmpty(p) || p.Contains('\0') ||
                         !Path.IsPathFullyQualified(p) || Path.GetFullPath(p) != p)) continue;
                     receive(paths);

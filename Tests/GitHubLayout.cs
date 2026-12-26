@@ -77,7 +77,9 @@ static class GitHubLayout
                 frame.GetPixel((int)((center.X + dx) * scale), (int)((center.Y + dy) * scale)).R < 0.5f;
             if (!Ink(2.5f, 0)) return '?';
             if (!Ink(0, 0)) return '○';
-            return Ink(2.5f, 2.5f) ? '■' : '●';
+            // 한글 줄 높이로 중심이 소수점에 놓이면 모서리 한 픽셀은 배경과 섞인다.
+            // 오른쪽 변의 위아래가 모두 채워진 경우만 사각형으로 본다.
+            return Ink(2.5f, -2) && Ink(2.5f, 2) ? '■' : '●';
         }
 
         open("- 하나\n  - 둘\n    - 셋\n      - 넷");

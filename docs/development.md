@@ -13,6 +13,18 @@ dotnet run --project Desktop
 
 oonmo는 운영체제에 설치된 글꼴을 사용합니다. Linux에서는 Noto Sans CJK KR을 권장합니다. Mermaid를 표시하려면 [사용 설명서](user-guide.md)의 **Mermaid 다이어그램** 항목에서 운영체제별 웹 런타임을 확인하세요.
 
+### Native AOT 게시
+
+데스크톱 앱은 기본적으로 Native AOT로 게시합니다. `dotnet run`은 기존처럼 JIT로 실행합니다. Windows x64용 실행 파일을 만들려면 Visual Studio 설치 관리자에서 **C++를 사용한 데스크톱 개발** 워크로드와 Windows SDK를 설치하세요. 다른 운영체제에서는 [플랫폼별 빌드 요건](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)을 확인하세요.
+
+```sh
+dotnet publish Desktop/Oonmo.csproj -c Release -r win-x64
+```
+
+`Desktop/bin/Release/net10.0/win-x64/publish/`에서 `Oonmo.exe`를 실행합니다. 배포할 때는 `Mermaid/Web/`과 라이선스 파일도 함께 복사하세요. `.pdb`는 디버깅용이므로 생략할 수 있습니다. 실행할 PC에 .NET 런타임을 따로 설치할 필요는 없습니다. Mermaid를 표시하려면 WebView2 런타임이 필요합니다.
+
+새 JSON 형식은 해당 프로젝트의 [CoreJson](../Core/CoreJson.cs) 또는 [DesktopJson](../Desktop/DesktopJson.cs)에 등록하고 생성된 형식 정보를 사용하세요. 기존 형식과 다른 직렬화 옵션이 필요하면 별도 컨텍스트를 사용하세요.
+
 ### 앱 아이콘
 
 문서 창의 통합 제목 표시줄과 Windows 실행 파일은 [같은 아이콘](../Desktop/Assets/Oonmo.ico)을 사용합니다. [투명 PNG 원본](../Desktop/Assets/Oonmo.png)을 바꾸면 ImageMagick으로 크기별 아이콘을 다시 만드세요.

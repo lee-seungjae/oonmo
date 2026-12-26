@@ -26,7 +26,7 @@ internal sealed class RecoveryFile : IDisposable
     {
         var entry = zip.GetEntry("header.json") ?? throw new InvalidDataException();
         using var stream = entry.Open();
-        var header = JsonSerializer.Deserialize<RecoveryHeader>(stream);
+        var header = JsonSerializer.Deserialize(stream, DesktopJson.Default.RecoveryHeader);
         if (header is not { Version: 1 or 2 or 3, Name.Length: > 0 }) throw new InvalidDataException();
         return header;
     }
@@ -54,7 +54,8 @@ internal sealed class RecoveryFile : IDisposable
         AtomicFile.Write(Path, stream =>
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-            using (var header = zip.CreateEntry("header.json").Open()) JsonSerializer.Serialize(header, point.Header with { Version = 3 });
+            using (var header = zip.CreateEntry("header.json").Open())
+                JsonSerializer.Serialize(header, point.Header with { Version = 3 }, DesktopJson.Default.RecoveryHeader);
             RecoveryFormat.Write(zip, point.Document);
         }, tmp =>
         {
