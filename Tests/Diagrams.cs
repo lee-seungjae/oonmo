@@ -295,6 +295,14 @@ internal static class Diagrams
             "\n  ![그림](image.png)\n\n  &nbsp;\n  - 자식2"), "도표 뒤에 붙여넣은 그림과 설명 문단을 한 항목 안에 저장");
         window.Model.Undo();
         Eq((Markdown.Write(editor.Doc), window.Model.Dirty), (Containers.DiagramTask, false), "그림 붙여넣기 취소");
+        editor.Select(editor.Doc.Start(3) - 1, editor.Doc.Start(2) - 1);
+        window.KeyDown(PhysicalKey.KeyV, ctrl);
+        window.KeyUp(PhysicalKey.KeyV, ctrl);
+        WaitForUi(() => !window.Model.Busy);
+        Eq(Markdown.Write(editor.Doc), Containers.DiagramTask.Replace("  - 자식2",
+            "\n  ![그림](image.png)\n\n  &nbsp;"), "도표 뒤 자식을 역방향으로 선택하고 그림으로 교체");
+        window.Model.Undo();
+        Eq((Markdown.Write(editor.Doc), window.Model.Dirty), (Containers.DiagramTask, false), "그림으로 선택 교체 취소");
         window.Close();
         PumpUi();
         lifetime.MainWindow!.Activate();

@@ -313,9 +313,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     // 도표의 코드는 나누지 않는다. 앞에 삽입하면 첫 블록이 목록·인용의 시작을 넘겨받고
     // 도표는 같은 항목을 이어 간다. 뒤에 삽입할 때는 도표가 시작 경계를 그대로 갖는다.
-    private State InsertBesideDiagram(int index, bool before, IReadOnlyList<Block> parts, bool followImage = false)
+    private State InsertBesideDiagram(int index, bool before, IReadOnlyList<Block> parts,
+        bool followImage = false, int removeAfter = 0)
     {
         var diagram = Doc.Blocks[index];
+        int last = index + removeAfter;
         var continuation = diagram.Path.Continued();
         var blocks = new List<Block>();
         if (!before) blocks.Add(diagram with { Eol = ParagraphGap });
@@ -336,15 +338,15 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             // 그림 뒤에 같은 항목의 본문이 있을 때만 그 문단을 재사용한다.
             row++;
             offset = 0;
-            if (index + 1 == Doc.Blocks.Count || Doc.Blocks[index + 1] is not { Leaf: Kind.Body } next ||
+            if (last + 1 == Doc.Blocks.Count || Doc.Blocks[last + 1] is not { Leaf: Kind.Body } next ||
                 !next.Path.SequenceEqual(continuation))
             {
                 blocks[^1] = blocks[^1] with { Eol = ParagraphGap };
                 blocks.Add(new(Kind.Body, Rich.Plain(""), "") { Path = continuation });
             }
         }
-        blocks[^1] = blocks[^1] with { Eol = diagram.Eol };
-        var doc = Doc.Change(index, 1, blocks);
+        blocks[^1] = blocks[^1] with { Eol = Doc.Blocks[last].Eol };
+        var doc = Doc.Change(index, 1 + removeAfter, blocks);
         int at = doc.Start(row) + offset;
         return new(doc, at, at);
     }
@@ -669,12 +671,15 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (paste.NewLine != newLine)
             for (int k = 0; k < blocks.Count; k++)
                 blocks[k] = blocks[k] with { Eol = blocks[k].Eol.ReplaceLineEndings(newLine) };
-        if (!HasSelection && first.IsMermaid)
+        bool images = separateFirst && separateLast && paste.Blocks.All(block => block.IsImageParagraph);
+        // 도표 끝부터 뒤 블록 끝까지 그림으로 교체하면 도표는 남고 그림과 설명은 같은 항목을 잇는다.
+        // 마지막 블록에 글자가 남으면 아래의 일반 붙여넣기에서 뒷부분을 다시 연결한다.
+        bool afterDiagram = images && first.IsMermaid && a > 0 && a == first.Length;
+        if (!HasSelection && first.IsMermaid || afterDiagram && b == last.Length)
         {
-            Apply(InsertBesideDiagram(i, a < first.Length, blocks, separateLast));
+            Apply(InsertBesideDiagram(i, a < first.Length, blocks, separateLast, removeAfter: j - i));
             return;
         }
-        bool images = separateFirst && separateLast && paste.Blocks.All(block => block.IsImageParagraph);
         bool afterRule = !HasSelection && first.Kind == Kind.Rule;
         bool insertAfter = afterRule || images && first is { Kind: Kind.Code, IsMermaid: false } ||
             (images || focusTable) && !HasSelection && first.IsList && a == first.Length && Doc.SubtreeEnd(i) > i + 1;
@@ -728,7 +733,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
         }
         // 항목 끝에서 삽입하면 first는 마지막 자식이다. 도표 뒤에서도 원래 항목의 경로를 잇는다.
-        else if (!target.IsEmpty && (insertAfter || !first.IsMermaid))
+        else if (!target.IsEmpty && (insertAfter || afterDiagram || !first.IsMermaid))
         {
             if (keepTask) target = target.Continued();
             for (int k = 0; k < blocks.Count; k++)

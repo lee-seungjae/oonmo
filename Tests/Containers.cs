@@ -286,6 +286,7 @@ static class Containers
         TaskBlocks();
         TaskChildren();
         DiagramEdges();
+        ReplaceAfterDiagram();
 
         for (int seed = 1; seed <= 32; seed++) RoundTrip(GeneratedDocument.CreateNested(seed).Build());
     }
@@ -762,6 +763,67 @@ static class Containers
             Eq(Shape(editor.Current), "L/I", "그림 설명을 입력해도 부모 작업 항목 안에 유지");
             RoundTrip(editor.Doc);
         }
+    }
+
+    private static void ReplaceAfterDiagram()
+    {
+        const string head = "- 항목\n\n  ```mermaid\n  graph TD\n  ```";
+        var picture = new DocumentImage("그림", "image.png");
+        foreach (string source in new[]
+        {
+            head + "\n- 둘째\n- 셋째",
+            head + "\n- 둘째",
+            head + "\n- 둘째\n  - 자식\n- 셋째",
+            head + "\n\n  | 열 |\n  | --- |\n  | 둘째 |\n- 셋째",
+            head + "\n\n  본문\n\n  둘째\n\n  후속\n- 셋째",
+            head + "\n- 둘째\n\n바깥",
+            "- 항목\n  > ```mermaid\n  > graph TD\n  > ```\n  > # 둘째\n- 셋째",
+            "> 5. [x] 항목\r\n>\r\n>    ~~~mermaid\r\n>    graph TD\r\n>    A --> B\r\n>    ~~~\r\n> 6. 둘째\r\n> 7. 셋째"
+        })
+        {
+            var original = Markdown.ReadFile(source);
+            int row = original.Blocks.FindIndex(b => b.IsMermaid);
+            var diagram = original.Blocks[row];
+            int last = original.Blocks.FindIndex(b => b.Text == "둘째");
+            int start = original.Start(row) + diagram.Length;
+            int end = original.Start(last) + original.Blocks[last].Length;
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool paste in new[] { false, true })
+            {
+                var editor = new Editor(original);
+                var (anchor, caret) = reverse ? (end, start) : (start, end);
+                editor.Select(anchor, caret);
+                if (paste) editor.Paste("![그림](image.png)");
+                else editor.InsertImages([picture]);
+
+                var blocks = editor.Doc.Blocks;
+                string test = $"도표 뒤 선택 교체 {source}";
+                Eq(blocks[row].Source, diagram.Source, test + " 도표 원문");
+                Eq(blocks[row + 1].Content.OnlyImage, picture, test + " 이미지");
+                Eq(blocks[row + 1].Path.SequenceEqual(diagram.Path.Continued()), true, test + " 같은 항목 안에 삽입");
+                bool reuse = original.Blocks.ElementAtOrDefault(last + 1)?.Text == "후속";
+                Eq((editor.Row, editor.Current.Text, editor.HasSelection), (row + 2, reuse ? "후속" : "", false),
+                    test + " 그림 설명 입력 위치");
+                Eq(editor.Caret, editor.Doc.Start(row + 2), test + " 설명 문단 시작");
+                Eq(editor.Current.Path.SequenceEqual(diagram.Path.Continued()), true, test + " 설명 문단의 경로");
+                Eq(blocks.Skip(row + (reuse ? 2 : 3)).Select(b => (b.Text, Shape(b))).SequenceEqual(
+                    original.Blocks.Skip(last + 1).Select(b => (b.Text, Shape(b)))), true, test + " 형제와 자식 유지");
+                RoundTrip(editor.Doc);
+                var edited = editor.Doc;
+                editor.Undo();
+                Eq((editor.Doc, editor.Anchor, editor.Caret), (original, anchor, caret),
+                    test + " 한 번에 문서와 선택 방향 복원");
+                editor.Redo();
+                Eq(editor.Doc, edited, test + " 다시 실행");
+            }
+        }
+        var partial = new Editor(Markdown.ReadFile(head + "\n- 둘째\n- 셋째"));
+        partial.Select(partial.Doc.Start(2) - 1, partial.Doc.Start(2) + 1);
+        partial.InsertImages([picture, picture]);
+        Eq(Markdown.Write(partial.Doc), head + "\n\n  ![그림](image.png)\n\n  ![그림](image.png)\n\n- 째\n- 셋째",
+            "도표와 같은 항목 안에 여러 그림을 넣고 다음 항목의 선택 밖 글자 유지");
+        Eq(partial.Caret, partial.Doc.Start(4), "부분 선택 교체 후 남은 글자 앞에 커서");
+        RoundTrip(partial.Doc);
     }
 
     private static void ConvertListsToBody()
