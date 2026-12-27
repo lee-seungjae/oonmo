@@ -119,6 +119,41 @@ static class Links
         Eq(Markdown.Write(recovered.Doc), source + "!", "복구 후에도 자동 링크의 원래 표기 유지");
     }
 
+    private static void FormattedUrlLabels()
+    {
+        const string url = "https://e.org";
+        foreach (var (mark, prefix, label) in new[]
+        {
+            (Mark.Bold, "https://e", "**https://e**.org"),
+            (Mark.Italic, "https://e.o", "*https://e.o*rg"),
+            (Mark.Strike, "https://e", "~~https://e~~.org")
+        })
+        {
+            var editor = new Editor(Markdown.ReadFile($"<{url}>"));
+            editor.Select(0, prefix.Length);
+            editor.Toggle(mark);
+            string saved = Markdown.Write(editor.Doc);
+            Eq(saved, $"[{label}]({url})", $"자동 링크 앞부분의 {mark} 마크다운 저장");
+
+            foreach (var (raw, target) in new[]
+            {
+                (saved, url),
+                ($"[{label}](guide.md)", "guide.md"),
+                ($"[{label}][문서]\n\n[문서]: guide.md", "guide.md")
+            })
+            {
+                var block = Markdown.ReadFile(raw).Blocks[0];
+                Eq(block.Text, url, $"링크 표시 글자에 서식 기호가 남지 않음 {raw}");
+                for (int i = 0; i < block.Length; i++)
+                {
+                    var ink = block.Content.Styles[i];
+                    Eq((ink.Link, ink.Marks), (target, i < prefix.Length ? mark : Mark.Plain),
+                        $"링크 전체의 목적지와 앞부분의 서식 유지 {raw} 위치 {i}");
+                }
+            }
+        }
+    }
+
     private static void PlainAddresses()
     {
         foreach (string raw in new[]
@@ -641,6 +676,7 @@ static class Links
         PlainUrlReferences();
         AutoLinkBoundaries();
         AngleLinks();
+        FormattedUrlLabels();
         AutoLinks.Model();
         LinkTitles();
         AdjacentLinks();

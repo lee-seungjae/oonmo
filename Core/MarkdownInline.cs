@@ -104,7 +104,7 @@ public static partial class Markdown
         if (depth > 12 || parent.Has(Mark.Code)) return Rich.Plain(text, parent);
         var value = new StringBuilder();
         var styles = ImmutableArray.CreateBuilder<Ink>();
-        var scanner = new InlineScanner(text, inAlt, references);
+        var scanner = new InlineScanner(text, inAlt, references, inLink: parent.HasLinkSyntax);
         int lineStart = 0, referenceBreakEnd = -1;
         Dictionary<int, InlinePair>? pairs = null;
         Stack<(InlinePair Pair, Ink Parent)>? active = null;
@@ -183,7 +183,7 @@ public static partial class Markdown
                 while (i + 1 < text.Length && text[i + 1] is ' ' or '\t') i++;
             }
             int limit = active is { Count: > 0 } ? active.Peek().Pair.Close : text.Length;
-            if (!inAlt && parent.Link == null && PlainUrl.At(text, i, limit, source: true) is { } url)
+            if (scanner.PlainUrlAt(i, limit) is { } url)
             {
                 var ink = parent;
                 if (url.TrailingReference && url.CanWrap)
@@ -340,9 +340,13 @@ public static partial class Markdown
         return hard ? '\n' : ' ';
     }
 
-    private sealed class InlineScanner(string text, bool inAlt = false, ReferenceTable? references = null)
+    private sealed class InlineScanner(string text, bool inAlt = false, ReferenceTable? references = null, bool inLink = false)
     {
         private int noCommentEnd = int.MaxValue;
+
+        // 링크 표시 글자 안에서 주소를 다시 찾으면 닫는 서식 기호까지 주소로 건너뛴다.
+        public PlainUrl? PlainUrlAt(int start, int limit) =>
+            inAlt || inLink ? null : PlainUrl.At(text, start, limit, source: true);
 
         public int? CommentEnd(int start)
         {
@@ -516,7 +520,7 @@ public static partial class Markdown
                 // 표시 글자나 태그는 줄 끝에서 멈추고 목적지·제목은 통째로 건너뛴다.
                 if (!multiline && text[j] is '\r' or '\n') return token == "\n" ? j : -1;
                 // 주소 속 기호는 바깥 서식을 닫지 않는다. 주소 바로 뒤의 닫는 기호는 남겨 둔다.
-                if (!inAlt && token is null or "\n" && PlainUrl.At(text, j, text.Length, source: true) is { } url)
+                if (token is null or "\n" && PlainUrlAt(j, text.Length) is { } url)
                 {
                     j = url.End - 1;
                     continue;
