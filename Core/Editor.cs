@@ -1075,12 +1075,13 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 };
         }
         // 일반 문단 조각만 주변 글자와 잇는다. 양 끝의 종류는 합치기 전의 조각에서 판단한다.
-        static bool CanJoin(Block target, Block part) =>
+        static bool IsHeading(Block block) => block.Leaf is >= Kind.H1 and <= Kind.H6;
+        static bool CanJoin(Block target, Block part, bool separate) =>
+            !separate && part is { Leaf: Kind.Body, Path.IsEmpty: true } &&
             !target.IsFigure && target.Leaf != Kind.Definition &&
-            !(target.Leaf is >= Kind.H1 and <= Kind.H6 && part.Content.HasMultilineLabel);
+            !(IsHeading(target) && part.Content.HasMultilineLabel);
         int pasteStart = i;
-        if (!insertAfter && paste.Blocks[0].Kind == Kind.Body && paste.Blocks[0].Path.IsEmpty &&
-            !separateFirst && CanJoin(first, paste.Blocks[0]))
+        if (!insertAfter && CanJoin(first, paste.Blocks[0], separateFirst))
         {
             if (a > 0 || first.Kind is not (Kind.Rule or Kind.Body))
                 blocks[0] = first.Edit(first.Content.Slice(0, a) + blocks[0].Content) with { Eol = blocks[0].Eol };
@@ -1094,12 +1095,13 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (b < last.Length)
         {
             var tail = blocks[^1];
-            if (paste.Blocks[^1].Kind == Kind.Body && paste.Blocks[^1].Path.IsEmpty &&
-                !separateLast && CanJoin(last, paste.Blocks[^1]))
+            if (CanJoin(last, paste.Blocks[^1], separateLast))
                 blocks[^1] = tail.Edit(tail.Content + last.Content.Tail(b));
             else
             {
                 var right = b == 0 ? last : last.Edit(last.Content.Tail(b));
+                // 제목 하나가 둘로 나뉘면 Enter처럼 앞부분만 제목으로 남긴다.
+                if (i == j && a > 0 && IsHeading(last)) right = right.As(Kind.Body);
                 blocks[^1] = Before(tail, right);
                 if (i == j && !target.IsEmpty && !(first.IsList && paste.Blocks[0].IsList))
                     right = right with { Path = target.Continued() };

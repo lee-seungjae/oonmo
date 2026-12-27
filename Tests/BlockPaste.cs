@@ -384,6 +384,14 @@ static class BlockPaste
 
     private static void ParagraphBoundaries()
     {
+        var split = new Editor(Markdown.ReadFile("> ###### 앞선택**뒤**"));
+        split.Select(1, 3);
+        split.Paste("~~~\n코드\n~~~");
+        Check(split, "> ###### 앞\n>\n> ~~~\n> 코드\n> ~~~\n>\n> **뒤**");
+        Eq(split.Caret, split.Doc.Start(2), "제목에서 분리된 본문 앞에 캐럿 유지");
+        split.Undo();
+        Eq(split.SelectedText, "선택", "붙여넣기 취소 시 제목 안의 선택 복원");
+
         var heading = new Editor(Markdown.Read("# 제목\n다음"));
         heading.Move(2);
         heading.Paste("앞\n\n뒤");
