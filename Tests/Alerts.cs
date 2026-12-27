@@ -38,14 +38,21 @@ internal static class Alerts
         Key(PhysicalKey.Escape);
         Eq((w.Visible("SlashMenu"), model.Editor.Doc.Text), (false, "/"), "알림 목록에서 Esc는 입력을 남기고 메뉴 닫기");
 
-        model.Blank();
+        files.NextOpen = new MemoryFile("알림.md", "본문");
+        model.LoadFixture();
+        w.Surface.Focus();
         w.TextInput("/");
         w.Click("SlashAlerts");
         w.Native.SetClientSize(new(640, 380));
         Key(PhysicalKey.ArrowLeft);
         var group = w.Get("SlashAlerts");
-        Eq((group.HasClass("linked"), model.Editor.Doc.Text), (true, "/"), "왼쪽 키로 알림 행에 복귀");
+        Eq((group.HasClass("linked"), model.Editor.Doc.Text), (true, "/본문"), "왼쪽 키로 알림 행에 복귀");
         Eq(w.Get("SlashMenu").GetBoundingClientRect().Contains(Center(group)), true, "좁은 창에서도 복귀한 행이 보임");
+        Key(PhysicalKey.ArrowRight);
+        Eq(AllAlerts() && w.Get("SlashNote").HasClass("linked"), true, "오른쪽 키로 열면 첫 번째 알림 선택");
+        Eq((model.Editor.Doc.Text, model.Editor.Caret), ("/본문", 1), "하위 메뉴를 열어도 본문과 커서 위치 유지");
+        Key(PhysicalKey.ArrowLeft);
+        Eq(w.Get("SlashAlerts").HasClass("linked"), true, "오른쪽 키로 연 뒤에도 왼쪽 키로 알림 행에 복귀");
         Key(PhysicalKey.ArrowDown);
         Eq(w.Get("SlashCode").HasClass("linked"), true, "알림 행을 한 번에 지나감");
         Key(PhysicalKey.ArrowUp);
@@ -56,8 +63,14 @@ internal static class Alerts
         Eq(model.Editor.Current.Alert, AlertKind.Caution, "좁은 창에서 키보드로 마지막 알림 선택");
 
         model.Blank();
+        w.TextInput("/");
+        Key(PhysicalKey.ArrowRight);
+        Eq((w.Visible("SlashMenu"), model.Editor.Doc.Text), (false, "/"), "일반 항목에서 오른쪽 키는 메뉴만 닫음");
+        model.Blank();
         w.TextInput("/alert");
         Eq(AllAlerts(), true, "영어로 다섯 종류 찾기");
+        Key(PhysicalKey.ArrowRight);
+        Eq((w.Visible("SlashMenu"), model.Editor.Doc.Text), (false, "/alert"), "검색 결과에서 오른쪽 키로 알림을 적용하지 않음");
         model.Blank();
         w.TextInput("/경고");
         Key(PhysicalKey.Enter);

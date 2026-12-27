@@ -116,6 +116,7 @@ internal sealed partial class MainWindow
                 case PhysicalKey.ArrowDown: HighlightSlash(highlighted + 1); return true;
                 case PhysicalKey.ArrowUp: HighlightSlash(highlighted - 1); return true;
                 case PhysicalKey.ArrowLeft when InAlertSubmenu: FilterSlash(); return true;
+                case PhysicalKey.ArrowRight when choices[highlighted] == AlertGroup:
                 case PhysicalKey.Enter or PhysicalKey.NumpadEnter: ChooseSlash(choices[highlighted]); return true;
                 case PhysicalKey.Escape: CloseSlash(); return true;
             }
