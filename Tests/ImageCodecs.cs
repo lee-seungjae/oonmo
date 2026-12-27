@@ -64,9 +64,10 @@ static class ImageCodecs
 
         Transparent("16비트 RGB 투명색 PNG", "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABEAIAAAAr0DSeAAAABnRSTlMAAAAA///QgBVuAAAAGElEQVR4AQENAP" +
             "L/AP//AAAAAAAAAAD//xnzA/0CdogKAAAAAElFTkSuQmCC");
-        using var four = ImageStore.Decode(Convert.FromBase64String(
+        var fourBitPng = Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABBAAAAAAUuc1XAAAAAnRSTlMAD+Ys0KkAAAANSURBVHgBAQIA/f8Arw" +
-            "CxALD3DMbGAAAAAElFTkSuQmCC"));
+            "CxALD3DMbGAAAAAElFTkSuQmCC");
+        using var four = ImageStore.Decode(fourBitPng);
         Eq(four.GetPixel(0, 0), Color.FromRgb(170, 170, 170), "4비트 PNG 회색조 확대");
         Eq(four.GetPixel(1, 0).A, 0f, "4비트 PNG 투명색은 확대 전 값으로 비교");
 
@@ -93,5 +94,42 @@ static class ImageCodecs
         Reject(() => StaticSvg.Render(Svg(2001, 2000)), "SVG 전체 픽셀 제한");
         using var wide = StaticSvg.Resize(Svg(100, 1), 10000);
         Eq(wide.Width, 4096, "SVG 확대 너비 제한");
+        SkipInvalidImages(fourBitPng).GetAwaiter().GetResult();
+    }
+
+    private static async Task SkipInvalidImages(byte[] png)
+    {
+        var root = Directory.CreateTempSubdirectory("Oonmo-Invalid-");
+        try
+        {
+            // 4비트 PNG를 읽는 PngSharp는 IHDR의 CRC도 검사한다.
+            var crc = png.ToArray();
+            crc[29] ^= 1;
+            var invalid = new Dictionary<string, byte[]>
+            {
+                ["broken.SVG"] = "<svg><rect></svg>"u8.ToArray(),
+                ["external.svg"] = "<svg><use href='https://example.org/other.svg'/></svg>"u8.ToArray(),
+                ["wide.svg"] = "<svg width='4097' height='1'/>"u8.ToArray(),
+                ["oversize.svg"] = new byte[StaticSvg.MaxBytes + 1],
+                ["empty.png"] = [],
+                ["text.png"] = "not an image"u8.ToArray(),
+                ["short.png"] = png[..20],
+                ["crc.png"] = crc,
+                ["short.jpg"] = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10],
+                ["short.webp"] = "RIFF    WEBP"u8.ToArray(),
+                ["short.bmp"] = "BM"u8.ToArray(),
+                ["short.gif"] = "GIF89a"u8.ToArray()
+            };
+            foreach (var (name, data) in invalid) File.WriteAllBytes(Path.Combine(root.FullName, name), data);
+            string raw = string.Join("\n\n", invalid.Keys.Select(name => $"![그림]({name})"));
+            using var source = DocumentFile.Local(Path.Combine(root.FullName, "original.md"));
+            using var copy = DocumentFile.Local(Path.Combine(root.FullName, "copy.md"));
+            var skipped = new List<string>();
+            var snapshot = await ImageStore.Prepare(ImageStore.Bind(Markdown.ReadFile(raw), source), copy, skipped.Add);
+            Eq(string.Join(", ", skipped), string.Join(", ", invalid.Keys), "형식별 검사 실패를 원문 순서로 보고");
+            Eq(Markdown.WriteSource(snapshot), raw, "검사 실패한 이미지의 원문 보존");
+            Eq(root.GetDirectories().Length, 0, "검사 실패한 파일은 복사하지 않음");
+        }
+        finally { root.Delete(true); }
     }
 }

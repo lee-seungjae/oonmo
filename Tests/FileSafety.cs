@@ -256,6 +256,7 @@ static class FileSafety
             Click(win.Get("RecreateButton"));
             Wait();
             Eq(File.ReadAllText(copy), "새 파일", "삭제된 경로에 명시적으로 다시 만들기");
+            CheckImageCopies(win, files, root);
             CheckRecovery(win, lifetime, files, folder, root.FullName);
         }
         finally
@@ -266,6 +267,80 @@ static class FileSafety
             ((MainWindow)lifetime.MainWindow.Content!).Surface.Focus();
             root.Delete(true);
         }
+    }
+
+    private static void CheckImageCopies(MainWindow window, Files files, DirectoryInfo root)
+    {
+        var model = window.Model;
+        void Wait() => Pump(() => !model.Busy);
+        string folder = root.CreateSubdirectory("images").FullName;
+        string sub = Directory.CreateDirectory(Path.Combine(folder, "sub")).FullName;
+        string source = Path.Combine(folder, "orig.md");
+        string copy = Path.Combine(sub, "copy.md");
+        const string blocked = "<svg width='9' height='9'><script>alert(1)</script></svg>";
+        File.WriteAllText(Path.Combine(folder, "bad.svg"), blocked);
+        const string original = "본문\r\n\r\n![차단](bad.svg)\r\n";
+        File.WriteAllText(source, original);
+        files.Source = source;
+        files.Target = copy;
+        model.LoadFixture();
+        Wait();
+        model.SaveCopy();
+        Wait();
+        Eq(model.Message, "저장 완료 · 이미지 1개 복사 생략 (bad.svg)", "차단한 파일명 보고");
+        Eq(window.Get("StatusLabel").TextContent, model.Message, "상태 표시줄에 저장 결과 반영");
+        Eq(File.ReadAllText(copy), original, "차단된 SVG 경로, 설명, 개행까지 유지");
+        Eq(Directory.Exists(Path.Combine(sub, "copy.assets")), false, "생략한 이미지를 위한 폴더는 만들지 않음");
+        Eq((model.FileName, model.Dirty), ("copy.md", false), "정상 저장한 사본으로 전환");
+        var image = model.Editor.Doc.Blocks[1].Content.OnlyImage!;
+        Eq(ImageStore.Resolve(image, null), Path.Combine(sub, "bad.svg"), "사본의 폴더 기준으로 원래 경로 해석");
+        model.Save();
+        Wait();
+        Eq(model.Message, "저장 완료", "사본을 다시 저장할 때 원본 폴더에서 재시도하지 않음");
+
+        // 파일이 실제로 있는 폴더에 다른 이름으로 저장하고 정상·손상·중복 참조를 함께 검사한다.
+        var good = Convert.FromBase64String("R0lGODlhBAACAIAAAP8AAAAAACwAAAAABAACAAACBwRBEARBEAUAOw==");
+        File.WriteAllBytes(Path.Combine(folder, "good.gif"), good);
+        File.WriteAllBytes(Path.Combine(folder, "broken.gif"), good[..^1]);
+        const string mixed = """
+            ![정상](good.gif)
+
+            [![차단][image]](https://example.org)
+
+            [image]: bad.svg "제목"
+
+            <img src="./bad.svg?v=1#part" alt="중복" width="42">
+
+            | 그림 |
+            | --- |
+            | ![손상](broken.gif) |
+
+            ![없음](missing.png) ![외부](https://example.org/remote.svg)
+            """;
+        files.Source = Path.Combine(folder, "mixed.md");
+        files.Target = Path.Combine(folder, "saved.md");
+        File.WriteAllText(files.Source, mixed);
+        model.LoadFixture();
+        Wait();
+        model.SetSourceMode(true);
+        model.SaveCopy();
+        Wait();
+        Eq(model.Message, "저장 완료 · 이미지 2개 복사 생략 (bad.svg 외 1개)", "같은 파일은 한 번만 세고 누락·외부 주소는 제외");
+        Eq(File.ReadAllText(files.Target), mixed.Replace("(good.gif)", "(saved.assets/good.gif)"),
+            "소스 모드에서 정상 이미지 경로만 갱신");
+        var assets = Path.Combine(folder, "saved.assets");
+        Eq(File.ReadAllBytes(Directory.GetFiles(assets).Single()).SequenceEqual(good), true, "정상 파일만 원본 그대로 복사");
+        Eq(File.ReadAllText(Path.Combine(folder, "bad.svg")), blocked, "차단된 원본은 변경하지 않음");
+
+        model.SetSourceMode(false);
+        model.Editor.Insert("수정");
+        files.Target = Path.Combine(folder, "failed.md");
+        File.WriteAllText(files.Target, "기존 문서");
+        File.WriteAllText(Path.Combine(folder, "failed.assets"), "폴더 생성 차단");
+        model.SaveCopy();
+        Wait();
+        Eq(model.Message.StartsWith("오류") && model.Dirty, true, "이미지 쓰기 실패는 저장 실패로 처리");
+        Eq(File.ReadAllText(files.Target), "기존 문서", "쓰기 실패 시 대상 문서 보호");
     }
 
     private static void CheckRecovery(MainWindow win, DesktopApplicationLifetime lifetime,

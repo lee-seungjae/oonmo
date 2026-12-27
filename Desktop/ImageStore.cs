@@ -196,12 +196,25 @@ internal static class ImageStore
         return await Task.Run(() => DecodeForDisplay(data, resume, name), token);
     }
 
+    // 기존 문서에서 참조한 파일만 검사 실패 시 복사를 생략한다. 파일 접근과 쓰기 오류는 호출자에게 전달한다.
+    private static async Task<byte[]?> ReadForCopy(string path)
+    {
+        await using var input = File.OpenRead(path);
+        try { return await ReadOriginal(input, path); }
+        catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or EndOfStreamException
+            or ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     // 먼저 필요한 이미지를 저장한다. 성공한 뒤에만 해당 상대 경로를 본문에 기록한다.
-    internal static async Task<Document> Prepare(Document doc, DocumentFile destination)
+    internal static async Task<Document> Prepare(Document doc, DocumentFile destination, Action<string>? onSkipped = null)
     {
         var directory = destination.Directory;
         string folderName = Path.GetFileNameWithoutExtension(destination.Name) + ".assets";
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var skipped = new HashSet<string>(comparer);
         var blocks = doc.Blocks.ToBuilder();
         var paths = new Dictionary<DocumentImage, string>();
         for (int i = 0; i < blocks.Count; i++)
@@ -210,19 +223,27 @@ internal static class ImageStore
             {
                 var original = Resolve(image, null);
                 // 같은 문서의 기존 경로는 그대로 둔다. 다른 문서로 복사한 그림은 같은 폴더에서도 구분한다.
-                bool sameDocument = string.Equals(image.Directory, directory, comparison) &&
-                    (image.DocumentName == null || image.DocumentName.Equals(destination.Name, comparison));
+                bool sameDocument = comparer.Equals(image.Directory, directory) &&
+                    (image.DocumentName == null || comparer.Equals(image.DocumentName, destination.Name));
                 if (image.Data.IsEmpty && (sameDocument || original == null || !File.Exists(original)))
                     continue;
                 if (directory == null) throw new IOException("이미지가 있는 문서는 로컬 폴더에 저장해 주세요.");
                 if (!paths.TryGetValue(image, out var target))
                 {
                     var bytes = image.Data;
-                    if (bytes.IsEmpty)
+                    if (bytes.IsEmpty && original != null)
                     {
-                        // 다른 이름으로 저장할 때는 실제 이미지인지 확인한 파일만 새 폴더에 복사한다.
-                        await using var input = File.OpenRead(original!);
-                        var data = await ReadOriginal(input, original!);
+                        var data = skipped.Contains(original) ? null : await ReadForCopy(original);
+                        if (data == null)
+                        {
+                            if (skipped.Add(original)) onSkipped?.Invoke(Path.GetFileName(original));
+                            // 사본을 다시 열었을 때와 같은 폴더에서 원래 상대 경로를 해석한다.
+                            blocks[i] = blocks[i].WithImage(at, image with
+                            {
+                                Directory = directory, DocumentName = destination.Name
+                            });
+                            continue;
+                        }
                         bytes = ImmutableCollectionsMarshal.AsImmutableArray(data);
                     }
                     string name = Path.GetFileName(original ?? Uri.UnescapeDataString(image.Target));
@@ -235,7 +256,8 @@ internal static class ImageStore
                 });
             }
         }
-        return paths.Count == 0 ? doc : Markdown.WithImagePaths(doc, blocks.ToImmutable());
+        if (paths.Count != 0) return Markdown.WithImagePaths(doc, blocks.ToImmutable());
+        return skipped.Count == 0 ? doc : doc.WithImageBindings(blocks.ToImmutable());
     }
 
     private static bool SamePixels(Bitmap a, Bitmap b)

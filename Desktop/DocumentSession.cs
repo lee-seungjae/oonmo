@@ -160,7 +160,8 @@ public sealed partial class MainWindowViewModel
             Editor.CommitDefinition();
             var original = Editor.BodyDocument;
             var bound = ImageStore.Bind(original, file?.Directory != null ? file : target);
-            var snapshot = await ImageStore.Prepare(bound, target);
+            var skipped = new List<string>();
+            var snapshot = await ImageStore.Prepare(bound, target, skipped.Add);
             if (!sourceMode) snapshot = Markdown.CloseFences(snapshot);
             var data = Utf8.GetBytes((bom ? "\uFEFF" : "") + Markdown.WriteSource(snapshot));
             if (target.LocalPath is { } destination)
@@ -176,7 +177,12 @@ public sealed partial class MainWindowViewModel
             SetFile(target, snapshot, version);
             Editor.AcceptSavedDocument(original, snapshot);
             recovery?.Track(Editor, Dirty, name, file?.LocalPath, bom);
-            status = "저장 완료";
+            status = skipped.Count switch
+            {
+                0 => "저장 완료",
+                1 => $"저장 완료 · 이미지 1개 복사 생략 ({skipped[0]})",
+                _ => $"저장 완료 · 이미지 {skipped.Count}개 복사 생략 ({skipped[0]} 외 {skipped.Count - 1}개)"
+            };
             Changed(nameof(FileName));
             Changed(nameof(Dirty));
         }
