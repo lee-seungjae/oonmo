@@ -1381,27 +1381,37 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(Snapshot with { Doc = Doc.WithBlocks(blocks.ToImmutable()) });
     }
 
-    public bool CanSetAlert => !SourceMode && !HasSelection &&
-        (Current.Path.IsEmpty || Current.Path is [{ Kind: ContainerKind.Quote }] || Current.Alert != null);
+    public bool CanSetAlert => !HasSelection && AlertTarget(Row) != null;
+
+    private int? AlertTarget(int index)
+    {
+        if (SourceMode || (uint)index >= Doc.Blocks.Count) return null;
+        var block = Doc.Blocks[index];
+        // 기존 알림은 첫 블록의 종류와 관계없이 제목에서 변경하거나 해제할 수 있다.
+        if (block.Alert != null) return Doc.ContainerStart(index, 0);
+
+        static bool CanStart(Block b) => b.Leaf is not (Kind.Footnote or Kind.Rule or Kind.Definition);
+        if (HasSelection || !CanStart(block)) return null;
+        if (block.Path.IsEmpty) return index;
+        if (block.Path is not [{ Kind: ContainerKind.Quote }]) return null;
+
+        // 뒤 문단에서 실행해도 알림 표식은 인용의 첫 블록 바로 앞에 붙는다.
+        int first = Doc.ContainerStart(index, 0);
+        return CanStart(Doc.Blocks[first]) ? first : null;
+    }
 
     // 여러 문단 중 어디서 종류를 바꿔도 인용 시작점 한 곳만 갱신한다.
     public void SetAlert(int index, AlertKind? kind)
     {
-        if (SourceMode || Composition != null || (uint)index >= Doc.Blocks.Count) return;
-        var block = Doc.Blocks[index];
+        if (Composition != null || AlertTarget(index) is not int first) return;
+        var block = Doc.Blocks[first];
         if (block.Alert == kind) return;
-        if (!block.Path.IsEmpty)
-        {
-            if (block.Path[0].Kind != ContainerKind.Quote) return;
-            index = Doc.ContainerStart(index, 0);
-            block = Doc.Blocks[index];
-        }
         var alert = kind is { } value ? block.AlertStart?.ChangeKind(value) ?? new AlertInfo(value) : null;
         var step = PathStep.Quote with { Alert = alert };
         // 표식 바로 뒤에서 인용 기호를 생략한 연속 줄도 단독으로 인용을 시작할 수 있어야 한다.
         if (!block.Margins.IsEmpty && block.Margins[0] == "") block = block with { Margins = [] };
         block = block with { Path = block.Path.IsEmpty ? [step] : block.Path.SetItem(0, step) };
-        Apply(Snapshot with { Doc = Doc.Change(index, 1, block) });
+        Apply(Snapshot with { Doc = Doc.Change(first, 1, block) });
     }
 
     // 인용선은 표의 모든 셀에서 함께 시작하고 끝나야 한다.

@@ -132,12 +132,48 @@ internal static class Alerts
         ClickTitle();
         w.Click("AlertQuote");
         Eq(Markdown.Write(model.Editor.Doc), "> 첫째\n>\n> 둘째", "제목 메뉴로 일반 인용문 전환");
+
+        files.NextOpen = new MemoryFile("구분선.md", "---");
+        model.LoadFixture();
+        w.Click("ParagraphButton");
+        Eq(w.Get("Alerts").IsDisabled, true, "구분선에서는 문단 스타일의 알림 명령 비활성화");
+        Key(PhysicalKey.Escape);
+        files.NextOpen = new MemoryFile("인용.md", "> ---\n>\n> 다음 문단");
+        model.LoadFixture();
+        model.Editor.Move(model.Editor.Doc.Start(1));
+        w.Click("ParagraphButton");
+        Eq(w.Get("Alerts").IsDisabled, true, "구분선으로 시작한 인용의 뒤 문단에서도 알림 명령 비활성화");
+        Key(PhysicalKey.Escape);
+        w.TextInput("/");
+        Eq((w.Visible("SlashMenu"), w.Visible("SlashAlerts")), (true, false), "다른 슬래시 명령은 유지하고 알림은 숨김");
+        w.TextInput("경고");
+        Eq(w.Visible("SlashWarning"), false, "인용의 뒤 문단에서도 알림 종류를 검색해 우회할 수 없음");
         model.Blank();
         w.Close();
     }
 
     internal static void Model()
     {
+        foreach (var (raw, row, leaf) in new[]
+        {
+            ("본문[^1]\n\n[^1]: 설명", 1, Kind.Footnote),
+            ("---", 0, Kind.Rule),
+            ("[글][ref]\n\n[ref]: https://example.org", 1, Kind.Definition),
+            ("> ---\n>\n> 다음 문단", 1, Kind.Body),
+            ("> [^1]: 설명\n>\n> 다음 문단", 1, Kind.Body),
+            ("> [ref]: https://example.org\n>\n> 다음 문단", 1, Kind.Body)
+        })
+        {
+            var doc = Markdown.ReadFile(raw);
+            var editor = new Editor(doc);
+            editor.Move(doc.Start(row));
+            Eq(editor.Current.Leaf, leaf, "알림 적용 대상 확인 " + raw);
+            Eq(editor.CanSetAlert, false, "새 알림을 만들 수 없는 블록 " + raw);
+            editor.SetAlert(row, AlertKind.Warning);
+            Eq((editor.Doc, editor.CanUndo), (doc, false), "직접 호출해도 문서와 실행 취소 기록 유지 " + raw);
+            Eq(Markdown.Write(editor.Doc), raw, "알림 변환을 거부한 원문 보존 " + raw);
+        }
+
         foreach (var kind in Enum.GetValues<AlertKind>())
         {
             string header = $"> [!{kind.ToString().ToUpperInvariant()}]\n";
@@ -215,8 +251,17 @@ internal static class Alerts
         lazy.SetAlert(0, null);
         Eq(Markdown.Write(lazy.Doc), "> 계속", "인용 기호를 생략한 줄도 일반 인용으로 유지");
         var rule = new Editor(Markdown.Read("> [!NOTE]\n>\n> ---"));
+        Eq(rule.CanSetAlert, true, "구분선으로 시작하는 기존 알림은 종류 변경 가능");
         rule.SetAlert(0, AlertKind.Tip);
         Eq(Markdown.Write(rule.Doc), "> [!TIP]\n>\n> ---", "구분선 위의 빈 줄을 유지해 밑줄 제목 방지");
+        rule.SetAlert(0, null);
+        Eq(Markdown.Write(rule.Doc), "> ---", "구분선으로 시작하는 기존 알림을 일반 인용으로 전환");
+
+        var quote = new Editor(Markdown.Read("> 본문\n>\n> ---"));
+        quote.SetAlert(0, AlertKind.Warning);
+        var readQuote = Markdown.ReadFile(Markdown.Write(quote.Doc));
+        Eq((readQuote.Blocks[0].Alert, readQuote.Blocks[1].Kind), ((AlertKind?)AlertKind.Warning, Kind.Rule),
+            "본문 뒤의 구분선은 알림 변환과 재열기 후에도 유지");
 
         const string sample = "> [!note]\r\n> NOTE\r\n\r\n> [!TIP]\r\n> 둘";
         var edit = new Editor(Markdown.ReadFile(sample));
