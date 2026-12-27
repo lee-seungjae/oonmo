@@ -13,6 +13,7 @@ public sealed partial class EditorSurface
     private (int Index, int Level)? pressedTask;
     private int? pressedAlert;
     internal event Action<int, Rect>? AlertRequested;
+    internal event Action? LabelRequested;
     private string? pressedLink;
     private string? hoveredLink;
     private long? pressedPointer;
@@ -186,11 +187,11 @@ public sealed partial class EditorSurface
             if (row.OuterTop > point.Y) break;
             if (row.Bottom <= point.Y || row.Block.Cell != null && !row.CellBox.Contains(point)) continue;
             if (row.Figure != null || row.Clipped(point)) return null;
-            if (row.ImageAt(point) is int at) return row.Block.Content.Styles[at].Link;
+            if (row.ObjectAt(point) is int at) return row.Block.Content.Styles[at].Link;
             int index = row.CharacterAt(point, out bool inside);
             if (!inside || (uint)index >= (uint)row.Block.Length) return null;
             var ink = row.Block.Content.Styles[index];
-            if (ink.Image != null) return null;
+            if (ink.IsObject) return null;
             if (ink.Link != null) return ink.Link;
             foreach (var url in row.Entry.AutoLinks)
                 if (index >= url.Start && index < url.End) return url.Address;
@@ -316,7 +317,7 @@ public sealed partial class EditorSurface
         if (pressedTask == null && pressedDetails == null && pressedAlert == null && pressedLink == null)
         {
             dragging = true;
-            if (clickCount < 3 && ImageAt(point) is int at)
+            if (clickCount < 3 && ObjectAt(point) is int at)
             {
                 upstream = false;
                 bool extend = e.Modifiers.HasFlag(KeyModifiers.Shift);
@@ -326,7 +327,8 @@ public sealed partial class EditorSurface
                 {
                     CancelPointer();
                     e.PreventDefault();
-                    Model.ImageCommand();
+                    if (Editor.SelectedLabel != null) LabelRequested?.Invoke();
+                    else Model.ImageCommand();
                     return;
                 }
                 if (!extend) dragOrigin = (at, at + 1);
@@ -414,7 +416,7 @@ public sealed partial class EditorSurface
         var link = LinkAt(point);
         ShowLinkHint(link);
         bool hand = link != null && CommandModifier(modifiers) || TaskAt(point) != null || DetailsOptionAt(point) != null ||
-            FigureAt(point) != null || ImageAt(point) != null;
+            FigureAt(point) != null || ObjectAt(point) != null;
         Cursor = hand ? handCursor : textCursor;
     }
 
@@ -507,6 +509,9 @@ public sealed partial class EditorSurface
             case PhysicalKey.KeyV when ctrl: Command(() => Model.Paste(shift)); return;
             case PhysicalKey.Backspace: Editor.Delete(true, byWord: ctrl); break;
             case PhysicalKey.Delete: Editor.Delete(false, byWord: ctrl); break;
+            case PhysicalKey.F2 when Editor.SelectedLabel != null:
+            case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.SelectedLabel != null:
+                Command(() => LabelRequested?.Invoke()); return;
             case PhysicalKey.F2 when Editor.SelectedImage != null:
             case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.SelectedImage != null:
                 Command(Model.ImageCommand); return;

@@ -19,8 +19,8 @@ public sealed partial class EditorSurface
         EnsureRows();
         var (index, offset) = Editor.Doc.Locate(Editor.Start);
         var row = rows[index];
-        foreach (var item in row.Entry.Images)
-            if (item.Run.Offset == offset && item.Run.Slot.Image != null)
+        foreach (var item in row.Entry.Objects)
+            if (item.Run.Offset == offset && item.Run.Slot?.Image != null)
                 return (row, item.Bounds.Offset(row.X, row.Y), item.Run.Slot);
         return null;
     }

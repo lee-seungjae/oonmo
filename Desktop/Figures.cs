@@ -109,7 +109,7 @@ public sealed partial class EditorSurface
     private void InvalidateImage(FigureSlot slot)
     {
         // 복사한 같은 그림이 여러 문단에 있거나 실행 취소로 다시 나타날 수 있다.
-        foreach (var (block, entry) in cache.Where(pair => pair.Value.Images.Any(item => item.Run.Slot == slot)).ToArray())
+        foreach (var (block, entry) in cache.Where(pair => pair.Value.Objects.Any(item => item.Run.Slot == slot)).ToArray())
         {
             cache.Remove(block);
         }

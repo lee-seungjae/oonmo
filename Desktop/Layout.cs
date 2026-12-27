@@ -21,7 +21,7 @@ public sealed partial class EditorSurface
     {
         public bool Fenced { get; init; }
         public TextAlign Alignment { get; init; }
-        public PlacedImage[] Images { get; init; } = [];
+        public PlacedObject[] Objects { get; init; } = [];
         public PlainUrl[] AutoLinks { get; init; } = [];
     }
     private sealed record Row(Block Block, LayoutEntry Entry, int Start, float X, float Y, float Width, FigureSlot? Figure)
@@ -38,10 +38,10 @@ public sealed partial class EditorSurface
         public float PointerX(float x) => TableClip is { } clip ? Math.Clamp(x, clip.Left + 1, clip.Right - 1) : x;
         private int Display(int offset) => Entry.Inline?.Display(offset) ?? offset;
         private int Source(int offset) => Entry.Inline?.Source(offset) ?? offset;
-        public int? ImageAt(Point point)
+        public int? ObjectAt(Point point)
         {
             if (Clipped(point)) return null;
-            foreach (var item in Entry.Images)
+            foreach (var item in Entry.Objects)
                 if (item.Bounds.Contains(point - new Point(X, Y))) return item.Run.Offset;
             return null;
         }
@@ -68,7 +68,7 @@ public sealed partial class EditorSurface
         public float Height => Figure == null ? Layout.Height :
             Figure.Error != null ? Layout.Height + 50 : Figure.Ratio > 0 ? MathF.Ceiling(Width * Figure.Ratio) : 62;
         public float Bottom => CellHeight == 0 ? Y + Height : CellBox.Bottom;
-        public float MarkerY => Entry.Images.Length == 0 ? Y + Layout.GetLine(0).Height / 2 : Y + Layout.GetLine(0).Baseline - 6;
+        public float MarkerY => Entry.Objects.Length == 0 ? Y + Layout.GetLine(0).Height / 2 : Y + Layout.GetLine(0).Baseline - 6;
         public float PanelInset => Block.Kind == Kind.Code && Figure == null ? CodePadding : 0;
         public float RuleInset => Block.Kind is Kind.H1 or Kind.H2 ? SizeFor(Block) * 0.3f + 1 : 0;
         public float OuterTop => CellHeight == 0 ? Y - PanelInset : CellBox.Top;
@@ -82,7 +82,7 @@ public sealed partial class EditorSurface
             if (Figure != null) return new Rect(offset <= Start ? X : X + Width, Y, 1.8f, Math.Min(Height, 28));
             var caret = Layout.GetCaretRect(new(Display(Math.Clamp(offset - Start, 0, Block.Length)),
                 trailing ? TextAffinity.Upstream : TextAffinity.Downstream));
-            if (Entry.Images.Length == 0) return new Rect(X + caret.X, Y + caret.Y, 1.8f, caret.Height);
+            if (Entry.Objects.Length == 0) return new Rect(X + caret.X, Y + caret.Y, 1.8f, caret.Height);
             var line = Layout.GetLine(LineAt(offset, trailing));
             // Top과 Baseline은 모두 문단 기준이다. 그림이 커도 캐럿은 글자 높이로 제한한다.
             float em = SizeFor(Block);
@@ -96,9 +96,9 @@ public sealed partial class EditorSurface
             int from = Math.Max(0, a - Start), to = Math.Min(b - Start, Block.Length);
             if (from >= to) yield break;
             if (Figure != null) { yield return Box; yield break; }
-            if (to == from + 1 && Block.Content.Styles[from].Image != null)
+            if (to == from + 1 && Block.Content.Styles[from].IsObject)
             {
-                foreach (var item in Entry.Images)
+                foreach (var item in Entry.Objects)
                     if (item.Run.Offset == from) yield return item.Bounds.Offset(X, Y);
                 yield break;
             }
@@ -288,7 +288,7 @@ public sealed partial class EditorSurface
         });
         InlineLayout? extras = null;
         InlineLayout Extras() => extras ??= new(StyleFor(block, new(Mark.Code)).FontSize, CellWidth, IsHeading(block));
-        List<ImageRun>? runs = null;
+        List<ObjectRun>? runs = null;
         List<PlainUrl>? links = null;
 
         // 화면에만 링크 서식을 입히고, 마우스 판정도 실제로 그린 범위를 사용한다.
@@ -297,7 +297,7 @@ public sealed partial class EditorSurface
             foreach (var (start, end, ink) in block.Content.Runs())
             {
                 int pos = start;
-                if (!ink.HasLinkSyntax && ink.Image == null && !ink.Has(Mark.Code))
+                if (!ink.HasLinkSyntax && !ink.IsObject && !ink.Has(Mark.Code))
                 {
                     foreach (var url in PlainUrl.Find(block.Text, start, end))
                     {
@@ -337,13 +337,15 @@ public sealed partial class EditorSurface
                 builder.AddText(block.Length > 50000 ? block.Text[..1000] + "…" : block.Text);
         }
         else if (block.Kind == Kind.Code) CodeHighlight.Add(builder, block, style);
-        else if (block.Kind is Kind.Definition or Kind.Summary) builder.AddText(block.Text);
+        else if (block.Kind == Kind.Summary || block.Kind == Kind.Definition && !block.Content.HasObjects) builder.AddText(block.Text);
         else foreach (var (start, end, ink, escape) in DisplayRuns())
         {
             bool inline = ink.IsKeycap || ink.Has(Mark.Code);
             if (inline && (start == 0 || !SameBox(block.Content.Styles[start - 1], ink)))
                 Extras().AddSpace(start, builder, ink.IsKeycap);
-            if (ink.Image is { } image)
+            if (ink.Label is { } label)
+                (runs ??= []).Add(AddLabel(builder, start, label, width));
+            else if (ink.Image is { } image)
             {
                 runs ??= [];
                 for (int i = start; i < end; i++)
@@ -366,7 +368,7 @@ public sealed partial class EditorSurface
         {
             Alignment = alignment,
             AutoLinks = links?.ToArray() ?? [],
-            Images = runs?.Select((run, i) => new PlacedImage(run, layout.GetPlaceholderRect(i))).ToArray() ?? []
+            Objects = runs?.Select((run, i) => new PlacedObject(run, layout.GetPlaceholderRect(i))).ToArray() ?? []
         };
     }
 
@@ -479,7 +481,7 @@ public sealed partial class EditorSurface
         if (images.Count > 0)
         {
             var near = rows.Where(r => r.Bottom >= -size.Height && r.Y <= size.Height * 2)
-                .SelectMany(r => r.Entry.Images).Select(item => item.Run.Slot).ToHashSet();
+                .SelectMany(r => r.Entry.Objects).Select(item => item.Run.Slot).ToHashSet();
             foreach (var slot in images.Values)
                 if (!near.Contains(slot)) slot.Dispose();
         }

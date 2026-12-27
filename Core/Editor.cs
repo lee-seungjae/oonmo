@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Oonmo;
@@ -107,8 +108,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             {
                 if (line.Length == 0) return default;
                 int end = Math.Min(line.Length, at + Math.Abs(state.Anchor - state.Caret));
-                while (at + 1 < end && styles[at].Image != null) at++;
-                return styles[Math.Min(at, line.Length - 1)] with { Image = null };
+                while (at + 1 < end && styles[at].IsObject) at++;
+                return styles[Math.Min(at, line.Length - 1)] with { Image = null, Label = null };
             }
 
             // 서식마다 양옆이 같을 때만 이어받는다. 블록 가장자리의 바깥쪽은 평문이다.
@@ -187,7 +188,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             char c = text[i];
             if (c is '\r' or '\n' or '\t') continue;
-            if (char.IsControl(c) || c == '\uFFFC' && fragment?.Styles[i].Image == null)
+            if (char.IsControl(c) || c == '\uFFFC' && fragment?.Styles[i].IsObject != true)
                 (changed ??= text.ToCharArray())[i] = '\uFFFD';
         }
         return changed == null ? text : new string(changed);
@@ -225,15 +226,30 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
     }
 
-    public DocumentImage? SelectedImage
+    private Ink SelectedObject
     {
         get
         {
-            if (End - Start != 1) return null;
+            if (End - Start != 1) return default;
             var (index, offset) = Doc.Locate(Start);
             var block = Doc.Blocks[index];
-            return offset < block.Length ? block.Content.Styles[offset].Image : null;
+            return offset < block.Length ? block.Content.Styles[offset] : default;
         }
+    }
+
+    public DocumentImage? SelectedImage => SelectedObject.Image;
+    public MarkdownLabel? SelectedLabel => SelectedObject.Label;
+
+    public void EditLabel(string text)
+    {
+        if (SelectedLabel is not { } old || Composition != null) return;
+        var (index, offset) = Doc.Locate(Start);
+        var block = Doc.Blocks[index];
+        var label = old.Edit(CleanInput(text), Doc.NewLine, block.Leaf is Kind.Cell or >= Kind.H1 and <= Kind.H6);
+        if (label == old) return;
+        var styles = block.Content.Styles;
+        var content = block.Content with { Styles = styles.SetItem(offset, styles[offset] with { Label = label }) };
+        Apply(Snapshot with { Doc = Doc.Change(index, 1, block.Edit(content)) });
     }
 
     public void InsertImages(IReadOnlyList<DocumentImage> images)
@@ -279,9 +295,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return Current.Leaf == Kind.Definition && next.Doc.Blocks[Row].Leaf != Kind.Definition;
         if (Current is { Leaf: Kind.Definition, Source: null }) return true;
         static IEnumerable<string> Definitions(Document doc) =>
-            doc.Blocks.Where(b => b.Leaf == Kind.Definition).Select(b => b.Text);
-        return (Doc.Text.Contains("]:", StringComparison.Ordinal) || next.Doc.Text.Contains("]:", StringComparison.Ordinal))
-            && !Definitions(Doc).SequenceEqual(Definitions(next.Doc));
+            doc.Blocks.Where(b => b.Leaf == Kind.Definition).Select(b => b.DefinitionText);
+        return !Definitions(Doc).SequenceEqual(Definitions(next.Doc));
     }
 
     private void Apply(State next, bool typed = false, bool editingText = false)
@@ -361,19 +376,19 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         return (first, from, last, to);
     }
 
-    // 도표의 코드는 나누지 않는다. 앞에 삽입하면 첫 블록이 목록·인용의 시작을 넘겨받고
-    // 도표는 같은 항목을 이어 간다. 뒤에 삽입할 때는 도표가 시작 경계를 그대로 갖는다.
-    private State InsertBesideDiagram(int index, bool before, IReadOnlyList<Block> parts,
+    // 도표와 참조 정의는 나누지 않는다. 앞에 삽입하면 첫 블록이 목록·인용의 시작을 넘겨받고
+    // 원래 블록은 같은 항목을 이어 간다. 뒤에 삽입할 때는 원래 블록이 시작 경계를 그대로 갖는다.
+    private State InsertBesideBlock(Document document, int index, bool before, IReadOnlyList<Block> parts,
         bool followImage = false, int removeAfter = 0)
     {
-        var diagram = Doc.Blocks[index];
+        var original = document.Blocks[index];
         int last = index + removeAfter;
-        var continuation = diagram.Path.Continued();
+        var continuation = original.Path.Continued();
         var blocks = new List<Block>();
-        if (!before) blocks.Add(diagram with { Eol = ParagraphGap });
+        if (!before) blocks.Add(original with { Eol = ParagraphGap });
         foreach (var part in parts)
         {
-            var path = blocks.Count == 0 ? diagram.Path : continuation;
+            var path = blocks.Count == 0 ? original.Path : continuation;
             blocks.Add(part with { Path = [.. path, .. part.Path] });
         }
         int row = index + blocks.Count - 1;
@@ -381,22 +396,22 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (before)
         {
             blocks[^1] = blocks[^1] with { Eol = ParagraphGap };
-            blocks.Add(diagram with { Path = continuation });
+            blocks.Add(original with { Path = continuation });
         }
         else if (followImage)
         {
             // 그림 뒤에 같은 항목의 본문이 있을 때만 그 문단을 재사용한다.
             row++;
             offset = 0;
-            if (last + 1 == Doc.Blocks.Count || Doc.Blocks[last + 1] is not { Leaf: Kind.Body } next ||
+            if (last + 1 == document.Blocks.Count || document.Blocks[last + 1] is not { Leaf: Kind.Body } next ||
                 !next.Path.SequenceEqual(continuation))
             {
                 blocks[^1] = blocks[^1] with { Eol = ParagraphGap };
                 blocks.Add(new(Kind.Body, Rich.Plain(""), "") { Path = continuation });
             }
         }
-        blocks[^1] = blocks[^1] with { Eol = Doc.Blocks[last].Eol };
-        var doc = Doc.Change(index, 1 + removeAfter, blocks);
+        blocks[^1] = blocks[^1] with { Eol = document.Blocks[last].Eol };
+        var doc = document.Change(index, 1 + removeAfter, blocks);
         int at = doc.Start(row) + offset;
         return new(doc, at, at);
     }
@@ -478,8 +493,19 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             first = doc.Blocks[i];
             last = doc.Blocks[j];
         }
+        if (first.IsDefinitionLabel && i == j)
+        {
+            if (a == b)
+            {
+                if (text.Length == 0) return Snapshot;
+                var parts = (text == "\n" ? [""] : text.Split('\n'))
+                    .Select(s => new Block(Kind.Body, Rich.Plain(s), ParagraphGap)).ToArray();
+                return InsertBesideBlock(doc, i, a == 0, parts);
+            }
+            first = first.As(Kind.Body);
+        }
         if (first.IsMermaid && from == to)
-            return InsertBesideDiagram(i, a < first.Length, [new(Kind.Body, Rich.Plain(text), "")]);
+            return InsertBesideBlock(doc, i, a < first.Length, [new(Kind.Body, Rich.Plain(text), "")]);
         if (first.IsMermaid) first = first.As(Kind.Body);
         var prefix = first.Content.Slice(0, a);
         var suffix = last.Content.Tail(b);
@@ -701,7 +727,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         // 정의 안에서 주소나 제목을 붙여넣을 때는 마크다운 서식을 적용하지 않는다.
-        if (Doc.Blocks[Doc.Locate(Start).Index].Leaf == Kind.Definition &&
+        if (Doc.Blocks[Doc.Locate(Start).Index] is { Leaf: Kind.Definition, IsDefinitionLabel: false } &&
             Doc.Locate(Start).Index == Doc.Locate(End).Index && !paste.Blocks.Any(b => b.Leaf == Kind.Definition))
         {
             Insert(text, false);
@@ -717,6 +743,31 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public void Paste(Document paste) => Paste(paste, focusTable: false);
 
+    // 정의 블록과 물리적인 개행이 있는 주석은 표 안에서 성립하지 않는다.
+    // 해당 원문만 셀의 일반 글자로 바꿔 주변 서식과 이미지를 유지한다.
+    private static Rich CellFragment(Block block)
+    {
+        var value = block.Content;
+        if (!block.IsDefinitionLabel && !value.HasMultilineLabel) return value;
+        var text = new StringBuilder();
+        var styles = ImmutableArray.CreateBuilder<Ink>();
+        foreach (var (start, end, ink) in value.Runs())
+        {
+            if (ink.Label is { } label && (label.IsDefinition || label.Raw.AsSpan().ContainsAny('\r', '\n')))
+            {
+                var plain = Rich.Plain(label.Raw.ReplaceLineEndings("\n"));
+                text.Append(plain.Text);
+                styles.AddRange(plain.Styles);
+            }
+            else
+            {
+                text.Append(value.Text, start, end - start);
+                styles.AddRange(value.Styles.AsSpan(start, end - start));
+            }
+        }
+        return new(text.ToString(), styles.ToImmutable());
+    }
+
     private void Paste(Document paste, bool focusTable, string? newLine = null)
     {
         if (Current.Kind == Kind.Summary && Doc.Locate(Start).Index == Doc.Locate(End).Index)
@@ -724,7 +775,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             Insert(paste.PlainText.ReplaceLineEndings(" "), false);
             return;
         }
-        if (SourceMode || Current.Leaf == Kind.Definition && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
+        if (SourceMode || Current is { Leaf: Kind.Definition, IsDefinitionLabel: false } && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
             paste.Blocks is [{ Leaf: Kind.Body, Content.HasImages: false }])
         {
             Insert(paste.PlainText, false);
@@ -760,7 +811,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             {
                 var part = blocks[k].DetachReferences();
                 if (k > 0 && !pictures) content += Rich.Plain(part.Cell is { Column: > 0 } ? "\t" : "\n");
-                content += part.Content;
+                content += CellFragment(part);
             }
             (i, a, j, b) = TrimDiagramEdges(i, a, j, b);
             Apply(ReplaceCells(i, a, j, b, content));
@@ -780,7 +831,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         bool afterDiagram = images && first.IsMermaid && a > 0 && a == first.Length;
         if (!HasSelection && first.IsMermaid || afterDiagram && b == last.Length)
         {
-            Apply(InsertBesideDiagram(i, a < first.Length, blocks, separateLast, removeAfter: j - i));
+            Apply(InsertBesideBlock(Doc, i, a < first.Length, blocks, separateLast, removeAfter: j - i));
             return;
         }
         bool afterRule = !HasSelection && first.Kind == Kind.Rule;
@@ -846,9 +897,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 };
         }
         // 일반 문단 조각만 주변 글자와 잇는다. 양 끝의 종류는 합치기 전의 조각에서 판단한다.
+        static bool CanJoin(Block target, Block part) =>
+            !target.IsMermaid && target.Leaf != Kind.Definition &&
+            !(target.Leaf is >= Kind.H1 and <= Kind.H6 && part.Content.HasMultilineLabel);
         int pasteStart = i;
         if (!insertAfter && paste.Blocks[0].Kind == Kind.Body && paste.Blocks[0].Path.IsEmpty &&
-            !separateFirst && !first.IsMermaid && first.Leaf != Kind.Definition)
+            !separateFirst && CanJoin(first, paste.Blocks[0]))
         {
             if (a > 0 || first.Kind is not (Kind.Rule or Kind.Body))
                 blocks[0] = first.Edit(first.Content.Slice(0, a) + blocks[0].Content) with { Eol = blocks[0].Eol };
@@ -863,7 +917,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             var tail = blocks[^1];
             if (paste.Blocks[^1].Kind == Kind.Body && paste.Blocks[^1].Path.IsEmpty &&
-                !separateLast && !last.IsMermaid && last.Leaf != Kind.Definition)
+                !separateLast && CanJoin(last, paste.Blocks[^1]))
                 blocks[^1] = tail.Edit(tail.Content + last.Content.Tail(b));
             else
             {
@@ -926,7 +980,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             if (start >= at) break;
             if (ink.Target is { AutoLink: true }) Mask(start, Math.Min(end, at));
-            if (ink.HasLinkSyntax || ink.Image != null || ink.Has(Mark.Code)) continue;
+            if (ink.HasLinkSyntax || ink.IsObject || ink.Has(Mark.Code)) continue;
             foreach (var url in PlainUrl.Find(text, start, end))
             {
                 if (url.Start >= at) break;
@@ -985,7 +1039,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             // **+** 뒤에 공백을 넣어도 서식을 지정한 기호는 글머리표로 바꾸지 않는다.
             "- " or "* " or "+ " when value.Styles[0].Marks == Mark.Plain => Kind.Bullet,
             "[] " or "[ ] " or "[x] " or "[X] " => Kind.Task,
-            "```" when !value.HasImages => Kind.Code,
+            "```" when !value.HasObjects => Kind.Code,
             "---" when row.Length == at => Kind.Rule,
             _ when Regex.IsMatch(left, @"^\d{1,9}[.)] $") => Kind.Number,
             _ => null
@@ -1038,7 +1092,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 if (before[j] == '`' && value.Styles[j].Target == null && !value.Styles[j].Has(Mark.Code)) ticks++;
             if (ticks % 2 != 0) return;
             var style = value.Styles[start];
-            if (style.Target != null || style.Has(Mark.Code) || style.Image != null ||
+            if (style.Target != null || style.Has(Mark.Code) || style.IsObject ||
                 value.Styles.AsSpan(start, at - start).ContainsAnyExcept(style)) return;
             var link = Rich.Plain(auto.Url, style with { Target = auto });
             var content = value.Slice(0, start) + link + value.Tail(at);
@@ -1052,7 +1106,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (value.Styles[open].Has(Mark.Code) || open > 0 && left[open - 1] == '\\') return;
         var flag = token switch { "**" or "__" => Mark.Bold, "~~" => Mark.Strike, "`" => Mark.Code, _ => Mark.Italic };
         var middle = value.Slice(open + token.Length, at - open - token.Length * 2);
-        if (flag == Mark.Code && middle.HasImages) return;
+        if (flag == Mark.Code && middle.HasObjects) return;
         middle = middle with { Styles = [.. middle.Styles.Select(s => s.Set(flag, true))] };
         var result = value.Slice(0, open) + middle + value.Tail(at);
         int next = Caret - token.Length * 2;
@@ -1133,7 +1187,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             int from = Math.Max(0, Start - start), to = Math.Min(block.Length, End - start);
             if (from < to && block.Kind is not (Kind.Code or Kind.Definition or Kind.Summary))
             {
-                while (from < to && block.Content.Styles[from].Image != null) from++;
+                while (from < to && block.Content.Styles[from].IsObject) from++;
                 if (from < to) yield return (i, from, to);
             }
             start += block.Length + 1;
@@ -1155,7 +1209,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             var block = blocks[i];
             var ink = block.Content.Styles.ToBuilder();
             for (int j = from; j < to; j++)
-                if (ink[j].Image == null) ink[j] = ink[j].Set(mark, on);
+                if (!ink[j].IsObject) ink[j] = ink[j].Set(mark, on);
             blocks[i] = block.Edit(new(block.Text, ink.ToImmutable()));
         }
         Apply(Snapshot with { Doc = Doc.WithBlocks(blocks.ToImmutable()) });
@@ -1289,7 +1343,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (kind == Kind.Body && selected.All(b => b.Kind == Kind.Quote ||
             b is { Leaf: Kind.Definition, Quoted: true, IsList: false })) { ToggleQuote(); return; }
         bool Keep(Block block) => block.Cell != null || block.Kind == kind || block.Leaf == Kind.Definition ||
-            kind is Kind.Code or Kind.Rule && block.Content.HasImages;
+            kind is Kind.Code or Kind.Rule && block.Content.HasObjects ||
+            kind is >= Kind.H1 and <= Kind.H6 && block.Content.HasMultilineLabel;
         bool unwrap = kind == Kind.Body && selected.Any(b => b.IsList && b.Leaf is Kind.Body or Kind.Definition);
         if (!unwrap && selected.All(Keep)) return;
         var blocks = new List<Block>();
@@ -1455,7 +1510,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
         if (row.IsMermaid)
         {
-            Apply(InsertBesideDiagram(Row, false, [new(Kind.Body, Rich.Plain(""), "")]));
+            Apply(InsertBesideBlock(Doc, Row, false, [new(Kind.Body, Rich.Plain(""), "")]));
             return;
         }
         if (after || row.Kind == Kind.Rule)
@@ -1516,10 +1571,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (row, offset) = Doc.Locate(Caret);
         var current = Doc.Blocks[row];
         int start = Caret - offset;
-        if (current.IsMermaid && !HasSelection ||
-            (current.IsMermaid || current.IsImageParagraph || current.Leaf == Kind.Definition) && Start == start && End == start + current.Length)
+        bool labelBlock = current is { Leaf: Kind.Body or Kind.Definition, Length: 1 } && current.Content.Styles[0].Label != null;
+        bool deleteLabel = labelBlock && !HasSelection && (backward ? offset == current.Length : offset == 0);
+        if (deleteLabel || current.IsMermaid && !HasSelection ||
+            (current.IsMermaid || current.IsImageParagraph || labelBlock || current.Leaf == Kind.Definition) && Start == start && End == start + current.Length)
         {
-            if (!HasSelection && current.Length > 0)
+            if (!deleteLabel && !HasSelection && current.Length > 0)
             {
                 Select(start, start + current.Length);
                 return;
@@ -1528,7 +1585,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             else
             {
                 var doc = Doc.Change(row, 1, []);
-                int pos = Math.Min(Start, doc.Text.Length);
+                int pos = Math.Min(start, doc.Text.Length);
                 Apply(new(doc, pos, pos));
             }
             return;

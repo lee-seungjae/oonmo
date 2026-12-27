@@ -182,7 +182,7 @@ public sealed partial class EditorSurface
             }
         }
         r.Layout.Paint(dc, new Point(x, y));
-        DrawImages(r);
+        DrawObjects(r);
         if (Editor.Composition is { } c)
             foreach (var box in r.Boxes(c.Start, c.End)) Line(box.Left, box.Bottom - 2, box.Right, box.Bottom - 2, Accent);
     }

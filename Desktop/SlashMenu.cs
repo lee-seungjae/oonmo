@@ -55,7 +55,7 @@ internal sealed partial class MainWindow
         var matches = BlockCommands.Where(item => item.Matches(query) && (item.Style switch
         {
             Kind.Bullet or Kind.Number or Kind.Task => editor.Current.Kind != item.Style,
-            Kind.Code => editor.CanFormatBlock && !editor.Current.Content.HasImages,
+            Kind.Code => editor.CanFormatBlock && !editor.Current.Content.HasObjects,
             Kind.Quote => editor.CanFormatBlock && !editor.Current.Quoted,
             null when item.Alert != null => editor.CanSetAlert,
             null when item.Id == "Details" => editor.CanInsertDetails,

@@ -108,7 +108,7 @@ internal static class InlineMarkdown
         Eq(Markdown.ReadFile(@"\<kbd>Esc\</kbd>").Text, "<kbd>Esc</kbd>", "이스케이프한 키 태그 유지");
         const string untouched = "<!-- 메모 -->\r\n\r\n<div>\r\n**예시**\r\n</div>\r\n\r\n";
         var other = new Editor(Markdown.ReadFile(untouched + raw));
-        Eq(other.Doc.Text.Contains("<!-- 메모 -->") && other.Doc.Text.Contains("<div>") && other.Doc.Text.Contains("</div>"), true,
+        Eq(other.Doc.Blocks[0].Content.Styles[0].Label?.Raw == "<!-- 메모 -->" && other.Doc.Text.Contains("<div>") && other.Doc.Text.Contains("</div>"), true,
             "주석과 블록 태그의 위치는 본문에서도 확인 가능");
         other.Move(other.Doc.Text.Length);
         other.Insert("!", false);
@@ -121,8 +121,8 @@ internal static class InlineMarkdown
         Reopen(literal, "직접 입력한 태그");
         const string comment = "앞<!-- <kbd>Esc</kbd> <sup>1</sup> <sub>2</sub> **강조** ![그림](photo.png) -->뒤";
         var visible = Markdown.ReadFile(comment).Blocks.Single();
-        Eq(visible.Text, comment, "한 줄 주석의 기호와 내용 표시");
-        Eq(visible.Content.Styles.All(s => s == default), true, "한 줄 주석 안에서 서식과 이미지 해석 제외");
+        Eq(visible.Text, "앞\uFFFC뒤", "한 줄 주석은 한 글자로 표시");
+        Eq(visible.Content.Styles.All(s => s.Marks == Mark.Plain && s.Image == null), true, "한 줄 주석 안에서 서식과 이미지 해석 제외");
     }
 
     private static void SuperscriptAndSubscript()

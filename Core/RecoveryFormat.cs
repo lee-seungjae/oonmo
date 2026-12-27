@@ -26,7 +26,7 @@ public static class RecoveryFormat
     // KeyStart는 키 밖이면 null, 새 키의 첫 구간이면 true, 같은 키의 서식이 달라지면 false다.
     internal sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
         string? LinkTitle = null, bool LinkAngled = false, bool AutoLink = false, string? LinkSourceUrl = null,
-        bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false);
+        bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false, string? Label = null);
     internal sealed record Cell(int Column, bool Header, ColumnAlignment Alignment, string? Divider, string? Extra);
     internal sealed record OldParagraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source,
         bool Done, int Number, string Language, int Depth, ImmutableArray<SourceLine> Lines, Cell? Cell,
@@ -69,7 +69,8 @@ public static class RecoveryFormat
                 r.Style.Target?.AutoLink ?? false, r.Style.Target?.SourceUrl,
                 r.Style.IsKeycap ? r.Start == 0 || !r.Style.SharesKey(b.Content.Styles[r.Start - 1]) : null,
                 r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target) ? null : r.Style.Target?.Reference,
-                r.Style.Target?.Reference != null && r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target))).ToArray(),
+                r.Style.Target?.Reference != null && r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target),
+                r.Style.Label?.Raw)).ToArray(),
             b.Eol, b.Source, b.Language,
             b.Lines, b.UnclosedFence, b.OriginalTightStart, b.Path, b.Margins, b.OriginalPrefix,
             b.Divider, b.Extra, b.IndentedCode)).ToArray();
@@ -166,10 +167,19 @@ public static class RecoveryFormat
             foreach (var r in b.Runs)
             {
                 if (r == null || r.Length <= 0 || r.Length > b.Text.Length - styles.Count || (r.Marks & ~KnownMarks) != 0 ||
-                    r.Image != null && (r.Length != 1 || b.Text[styles.Count] != '\uFFFC'))
+                    (r.Image != null || r.Label != null) && (r.Length != 1 || b.Text[styles.Count] != '\uFFFC'))
                     throw new InvalidDataException();
                 var ink = new Ink(r.Marks, Image: LoadImage(r.Image))
                 {
+                    Label = r.Label switch
+                    {
+                        null => null,
+                        _ when r.Image != null => throw new InvalidDataException(),
+                        { } markup when b.Kind == Kind.Definition && Markdown.IsDefinition(markup) => Markdown.DefinitionLabel(markup),
+                        { } markup when markup.StartsWith("<!--", StringComparison.Ordinal) && markup.Length >= 7 &&
+                            markup.IndexOf("-->", 4, StringComparison.Ordinal) == markup.Length - 3 => new(markup),
+                        _ => throw new InvalidDataException()
+                    },
                     Key = r.KeyStart switch
                     {
                         true => new Keycap(),
@@ -185,7 +195,11 @@ public static class RecoveryFormat
                 for (int i = 0; i < r.Length; i++) styles.Add(ink);
             }
             if (styles.Count != b.Text.Length) throw new InvalidDataException();
-            blocks.Add(new Block(b.Kind, new Rich(b.Text, styles.MoveToImmutable()), b.Eol, b.Source,
+            // 레이블 도입 전의 복구본에는 정의가 일반 글자로 들어 있다.
+            var content = new Rich(b.Text, styles.MoveToImmutable());
+            if (b.Kind == Kind.Definition && !content.HasObjects && b.Source is { } rawDefinition && Markdown.IsDefinition(rawDefinition))
+                content = Markdown.DefinitionLabel(rawDefinition).AsRich();
+            blocks.Add(new Block(b.Kind, content, b.Eol, b.Source,
                 b.Language)
             {
                 Path = b.Path, Lines = b.Lines, UnclosedFence = b.UnclosedFence, IndentedCode = b.IndentedCode,

@@ -14,7 +14,7 @@ static class ReferenceLinks
         const string defs = "\r\n\r\n[문서]: guide.md \"도움말\"\r\n[문서]: ignored.md\r\n[미사용]: old.md\r\n";
         const string line = "[안내][문서]와 [설명][문서]";
         var e = new Editor(Markdown.ReadFile(line + defs));
-        Eq(e.Doc.Text, "안내와 설명\n" + defs.Trim().ReplaceLineEndings("\n"), "정의는 본문에 원문으로 표시");
+        Eq(e.Doc.Text, "안내와 설명\n\uFFFC\n\uFFFC\n\uFFFC", "정의는 각각 한 글자로 표시");
         Eq(e.Current.Content.Styles[0].Link, "guide.md", "첫 유효 정의가 우선");
         e.Move(1);
         e.SetLink("new.md");
@@ -137,7 +137,8 @@ static class ReferenceLinks
         Eq(Markdown.ReadFile("[없음][정의]").Text, "[없음][정의]", "정의가 없으면 일반 글자");
         Eq(Markdown.ReadFile("[foo](url)\n\n[foo]: /uri").Blocks[0].Content.Styles[0].Link, "url", "직접 쓴 링크 우선");
         var only = new Editor(Markdown.ReadFile("[foo]: /uri"));
-        Eq(only.Doc.Text, "[foo]: /uri", "정의만 있는 문서에서도 원문 편집");
+        Eq(only.Doc.Text, "\uFFFC", "정의만 있는 문서에서도 한 글자로 표시");
+        Eq(only.Current.Content.Styles[0].Label?.Caption, "참조 · foo", "참조 이름으로 구분");
         only.Move(only.Doc.Text.Length);
         only.Enter();
         only.Insert("내용", false);
@@ -154,7 +155,7 @@ static class ReferenceLinks
             string cont = prefix == "- " ? "  " : prefix;
             string raw = prefix + "[가][r]\n" + cont.TrimEnd() + "\n" + cont + "[r]: /q\n\n본문";
             var e = new Editor(Markdown.ReadFile(raw));
-            Eq(e.Doc.Text, "가\n[r]: /q\n본문", "인용과 목록의 정의도 선택 가능");
+            Eq(e.Doc.Text, "가\n\uFFFC\n본문", "인용과 목록의 정의도 선택 가능");
             e.Move(1);
             e.Delete(false);
             e.Move(e.Doc.Start(2));
@@ -201,7 +202,7 @@ static class ReferenceLinks
             var e = new Editor(Markdown.ReadFile(raw));
             e.Move(1);
             e.Paste(def);
-            Eq(e.Doc.Text, "앞\n" + def + "\n 뒤", "문장 사이에 정의 블록 삽입 " + raw);
+            Eq(e.Doc.Text, "앞\n\uFFFC\n 뒤", "문장 사이에 정의 블록 삽입 " + raw);
             var saved = Markdown.Read(Markdown.Write(e.Doc));
             Eq(saved.Text, e.Doc.Text, "정의 붙여넣기 전후 글자 보존 " + raw);
             Eq(saved.Blocks[1].Leaf, Kind.Definition, "저장 후에도 유효한 정의 " + raw);
@@ -212,7 +213,7 @@ static class ReferenceLinks
         var selected = new Editor(Markdown.ReadFile("앞 교체 뒤"));
         selected.Select(2, 4);
         selected.Paste(def);
-        Eq(selected.Doc.Text, "앞 \n" + def + "\n 뒤", "선택 교체 시 정의 보존");
+        Eq(selected.Doc.Text, "앞 \n\uFFFC\n 뒤", "선택 교체 시 정의 보존");
         var cell = new Editor(Markdown.ReadFile("| 열 |\n| --- |\n| 앞 뒤 |"));
         cell.Move(cell.Doc.Start(1) + 1);
         cell.Paste(def);
@@ -229,18 +230,12 @@ static class ReferenceLinks
         }
 
         var cut = new Editor(Markdown.ReadFile("[r]: a\n[r]: b"));
-        cut.Select(0, cut.Doc.Start(1) + 1);
-        var fragmentWithBracket = cut.CopySelection();
+        cut.Select(0, 1);
+        var first = cut.CopySelection();
         cut.Delete(true);
-        cut.Paste(fragmentWithBracket);
-        Eq(cut.Doc.Text, "[r]: a\n[r]: b", "잘라낸 정의 일부를 다시 붙여넣으면 중복 정의 원문 유지");
-        Eq(cut.Doc.Blocks.All(b => b.Leaf == Kind.Definition), true, "조각으로 합친 정의도 정의 블록으로 인식");
-
-        cut.Select(1, cut.Doc.Text.Length - 1);
-        var partial = cut.CopySelection();
-        cut.Delete(true);
-        cut.Paste(partial);
-        Eq(Markdown.Read(Markdown.Write(cut.Doc)).Text, cut.Doc.Text, "불완전한 정의 조각을 단축 링크로 오인하지 않음");
+        cut.Paste(first);
+        Eq(cut.Doc.PlainText, "[r]: a\n[r]: b", "잘라낸 정의를 다시 붙여넣으면 중복 정의 원문 유지");
+        Eq(cut.Doc.Blocks.All(b => b.Leaf == Kind.Definition), true, "복사본도 정의 블록으로 인식");
 
         var separate = new Editor(Markdown.Read(""));
         separate.Paste("[가][r] ![나][r]");
@@ -272,12 +267,10 @@ static class ReferenceLinks
             Eq(e.Doc.Blocks[0].Content.Styles[0].Link, expected, "공유 링크 갱신");
             Eq(e.Doc.Blocks[0].Content.Images().Single().Image.Target, expected, "공유 그림 갱신");
         }
-        e.Select(e.Doc.Start(1) + 5, e.Doc.Start(2) - 1);
-        e.Insert("/new", false);
-        Targets("/old");
-        e.Move(e.Doc.Text.Length);
+        e.Select(e.Doc.Start(1), e.Doc.Start(1) + 1);
+        e.EditLabel("[r]: /new");
         Targets("/new");
-        Eq(Markdown.Write(e.Doc), source.Replace("/old", "/new"), "다른 블록에서 편집을 확정");
+        Eq(Markdown.Write(e.Doc), source.Replace("/old", "/new"), "참조 정의 적용 즉시 사용처 갱신");
         e.Undo();
         Targets("/old");
         e.Redo();
@@ -293,12 +286,14 @@ static class ReferenceLinks
         Targets("/again");
 
         var invalid = new Editor(Markdown.ReadFile("[r]: a\n[r]: b\n\n[가][r]"));
+        invalid.Select(0, 1);
+        try { invalid.EditLabel("[r]: "); throw new Exception("불완전한 정의를 적용했습니다."); }
+        catch (ArgumentException) { }
+        Eq(invalid.CanUndo, false, "미완성 정의는 적용하지 않음");
         invalid.Move(invalid.Current.Length);
         invalid.Delete(true);
-        invalid.Move(invalid.Doc.Text.Length);
-        Eq(invalid.Doc.Blocks[0].Text, "[r]: ", "미완성 정의를 단축 링크로 변환하지 않음");
-        Eq(invalid.Current.Content.Styles[0].Link, "b", "미완성 정의를 건너뛰고 다음 주소 사용");
-        Eq(Markdown.Read(Markdown.Write(invalid.Doc)).Text, invalid.Doc.Text, "미완성 정의가 저장 후에도 평문으로 유지");
+        Eq(invalid.Doc.Blocks[0].DefinitionText, "[r]: b", "Backspace로 첫 정의 전체 삭제");
+        Eq(invalid.Doc.Blocks[1].Content.Styles[0].Link, "b", "삭제 후 다음 정의 사용");
 
         var typed = new Editor(Markdown.ReadFile("[안내][문서]\n\n끝"));
         typed.Move(typed.Doc.Text.Length);
@@ -307,9 +302,11 @@ static class ReferenceLinks
         typed.Enter();
         Eq(typed.Doc.Blocks[0].Content.Styles[0].Link, "/경로", "직접 입력한 한글 정의로 기존 문구 연결");
         var table = new Editor(Markdown.ReadFile("| [가][r] | ![그림][r] |\n| --- | --- |\n\n[r]: /old"));
-        table.ReplaceMatches(new SearchResults(table.Doc, "/old"), "/new");
-        Eq(table.Doc.Blocks[0].Content.Styles[0].Link, "/new", "정의 찾기 바꾸기 후 표 링크 갱신");
-        Eq(table.Doc.Blocks[1].Content.OnlyImage?.Target, "/new", "정의 찾기 바꾸기 후 표 그림 갱신");
+        Eq(new SearchResults(table.Doc, "/old").Matches.Length, 0, "정의 원문은 본문 찾기에서 제외");
+        table.Select(table.Doc.Start(2), table.Doc.Start(2) + 1);
+        table.EditLabel("[r]: /new");
+        Eq(table.Doc.Blocks[0].Content.Styles[0].Link, "/new", "정의 레이블 수정 후 표 링크 갱신");
+        Eq(table.Doc.Blocks[1].Content.OnlyImage?.Target, "/new", "정의 레이블 수정 후 표 그림 갱신");
     }
 
     private static void LegacyRecovery()
@@ -330,7 +327,7 @@ static class ReferenceLinks
         }
         using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
         var document = RecoveryFormat.Read(archive, 3);
-        Eq(document.Text, "가\n[r]: /uri", "기존 복구본의 참조 정의를 본문에 표시");
+        Eq(document.Text, "가\n\uFFFC", "기존 복구본의 참조 정의를 레이블로 표시");
         Eq(document.Blocks[0].Content.Styles[0].Link, "/uri", "기존 복구본의 링크 재연결");
         Eq(Markdown.Write(document), "> [가][r]\n>\n> [r]: /uri", "기존 복구본의 인용 경계 유지");
     }

@@ -122,8 +122,9 @@ public static partial class Markdown
             char c = text[i];
             if (c == '<' && scanner.CommentEnd(i) is int commentEnd)
             {
-                // 주석 자체를 표시하고 그 안의 키 표시나 이미지 문법을 해석하지 않는다.
-                Add(Rich.Plain(text[i..commentEnd], parent));
+                // 주석 내부는 서식, 링크, 이미지로 해석하지 않는다.
+                string raw = text[i..commentEnd];
+                Add(inAlt ? Rich.Plain(raw, parent) : new MarkdownLabel(raw).AsRich(parent));
                 i = commentEnd;
                 continue;
             }
@@ -314,7 +315,7 @@ public static partial class Markdown
             if (start >= noCommentEnd || !text.AsSpan(start).StartsWith("<!--")) return null;
             int end = text.IndexOf("-->", start + 4, StringComparison.Ordinal);
             if (end < 0) noCommentEnd = start;
-            return end < 0 || text.AsSpan(start, end - start).ContainsAny('\r', '\n') ? null : end + 3;
+            return end < 0 ? null : end + 3;
         }
 
         public Dictionary<int, InlinePair> MatchEmphasis(int start)

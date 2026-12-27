@@ -213,6 +213,21 @@ public sealed partial class Editor
                     int bound = Math.Min(raw.Length - at, part.Length + 128);
                     var area = raw.AsSpan(at, bound);
                     if (area.IndexOf('\n') is >= 0 and var split && !part.Contains('\n')) area = area[..split];
+                    if (ink.Label is { } label)
+                    {
+                        // 인용과 목록의 여백은 원문 각 줄에 따로 붙는다.
+                        string syntax = block.Cell == null ? label.Raw : label.Raw.Replace("|", @"\|");
+                        bool firstLine = true;
+                        foreach (var line in syntax.EnumerateLines())
+                        {
+                            int index = raw.AsSpan(at).IndexOf(line, StringComparison.Ordinal);
+                            if (index >= 0) at += index;
+                            if (firstLine) map[pos++] = at;
+                            if (index >= 0) at += line.Length;
+                            firstLine = false;
+                        }
+                        continue;
+                    }
                     if (ink.Image is { } image)
                     {
                         if (image.Reference is { } reference)

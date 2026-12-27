@@ -217,7 +217,7 @@ public static partial class Markdown
         // 외부에서 사용처만 붙여넣어도 이 문서에 이미 있는 정의를 찾는다.
         if (destination != null && source.Contains('['))
             foreach (var block in destination.Blocks)
-                if (block.Leaf == Kind.Definition) AddDefinition(block.Text, references ??= new());
+                if (block.Leaf == Kind.Definition) AddDefinition(block.DefinitionText, references ??= new());
         if (references?.Targets.Count == 0) references = null;
         return ReadBlocks(source, images, document, fenceEnds, references, collect: false);
     }
@@ -281,6 +281,26 @@ public static partial class Markdown
             preamble = "";
         }
         int consumed = first;
+
+        // 줄 첫머리의 HTML 주석은 빈 줄과 블록 기호를 포함할 수 있다.
+        // 참조 수집과 본문 파싱 모두 같은 범위를 건너뛴다.
+        int searchedThrough = 0;
+        int CommentLastLine(int start, int end)
+        {
+            if (end <= searchedThrough) return -1;
+            for (int i = start + 1; i < end; i++)
+                if (Raw(i).Contains("-->", StringComparison.Ordinal)) return i;
+            // 닫히지 않은 주석이 반복되어도 같은 줄을 다시 훑지 않는다.
+            searchedThrough = end;
+            return -1;
+        }
+
+        int BlockCommentEnd(int start, int end)
+        {
+            var head = Raw(start).AsSpan().TrimStart(' ');
+            if (!head.StartsWith("<!--")) return -1;
+            return head[4..].Contains("-->", StringComparison.Ordinal) ? start : CommentLastLine(start, end);
+        }
 
         void KeepGap(int before, int firstLine)
         {
@@ -435,7 +455,7 @@ public static partial class Markdown
                 {
                     i = references.LastLine[i];
                     string raw = Original(start, i);
-                    blocks.Add(new(Kind.Definition, Rich.Plain(raw.ReplaceLineEndings("\n")), Eol(i), raw));
+                    blocks.Add(new(Kind.Definition, DefinitionLabel(raw).AsRich(), Eol(i), raw));
                     Finish(before, start, i, path, markerLine);
                     i++;
                     continue;
@@ -468,6 +488,13 @@ public static partial class Markdown
                     i = Math.Min(stop, end - 1);
                     if (stop == end) fenceEnds?.Add(lines[i].Start + lines[i].Raw.Length);
                 }
+                else if (!taskLine && BlockCommentEnd(i, end) is >= 0 and var close)
+                {
+                    i = close;
+                    var offsets = images.Enabled ? images.ForLines(lines, start, i) : default;
+                    block = collect ? new(Kind.Body, Rich.Plain(""), "") :
+                        ReadParagraph(Original(start, i), Kind.Body, 0, true, document, offsets, references);
+                }
                 else if (!taskLine && i + 1 < end && ReadTable(Raw, Eol, end, ref i, blocks, images.Enabled ? LineOffsets : null, collect ? null : references))
                 {
                     Finish(before, start, i, path);
@@ -479,9 +506,19 @@ public static partial class Markdown
                 {
                     Kind kind = m.Groups["title"].Success ? Kind.H1 + m.Groups["title"].Length - 1 : Kind.Body;
                     bool closingDetails = DetailsEnd(head);
-                    while (kind == Kind.Body && !closingDetails && i + 1 < lines.Length && !lines[i + 1].Blank)
+                    while (kind == Kind.Body && !closingDetails)
                     {
+                        // 문장 중간에서도 주석 안의 빈 줄, 목록, 이미지 등은 새 블록을 열지 않는다.
+                        // 같은 줄에서 닫힌 주석과 코드, 이스케이프는 인라인 스캐너가 건너뛴다.
+                        if (Raw(i).Contains("<!--", StringComparison.Ordinal) &&
+                            new InlineScanner(Raw(i)).FindDelimiter(0, "<!--") >= 0 &&
+                            CommentLastLine(i, end) is >= 0 and var closingLine)
+                        {
+                            i = closingLine;
+                            continue;
+                        }
                         int next = i + 1;
+                        if (next >= lines.Length || lines[next].Blank) break;
                         // 같은 항목·인용 안의 밑줄만 앞 문단을 제목으로 바꾼다. 구분선보다 먼저 판정한다.
                         if (next < end && !lines[next].Indented && SetextUnderline.IsMatch(Raw(next)))
                         {
@@ -1150,6 +1187,10 @@ public static partial class Markdown
             return left.Source == null || right.Source == null;
         // 앞 인용의 빈 줄이 이미 문단을 끝냈으면 바깥 목록을 넓힐 필요가 없다.
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
+        // 줄 첫머리에서 시작한 주석은 닫는 기호가 나온 줄에서 블록도 끝난다.
+        if (left.Leaf == Kind.Body && left.Length > 0 &&
+            left.Content.Styles[0] is { Label.IsDefinition: false, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
+            return false;
         // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.
         if (right.Leaf == Kind.Definition && right.Path.Shared() == right.Path.Length &&
             (left.Leaf == Kind.Body || left.Cell != null)) return true;
@@ -1223,7 +1264,7 @@ public static partial class Markdown
             };
         }
         if (b.Source is { } source) return source;
-        if (b.Leaf == Kind.Definition) return b.Text.ReplaceLineEndings(nl);
+        if (b.Leaf == Kind.Definition) return b.DefinitionText.ReplaceLineEndings(nl);
         if (b.Leaf == Kind.Code)
         {
             // 정보 문자열에 백틱이 있으면 물결표 펜스를 쓴다. 첫 물결표가 펜스에 붙지 않게 구분한다.
@@ -1555,6 +1596,7 @@ public static partial class Markdown
             Update(marks, newKey);
             output.Clear();
             if (autoUrl != null) output.Append('<').Append(autoUrl).Append('>');
+            else if (ink.Label is { } label) output.Append(label.Raw);
             else if (ink.Image is { Reference: { } rawImage, Width: null })
             {
                 RecordShortcut(rawImage, 1);

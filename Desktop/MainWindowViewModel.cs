@@ -100,8 +100,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     {
         get
         {
-            if (Editor.SelectedImage != null)
-                return "이미지 선택";
+            if (Editor.SelectedImage != null) return "이미지 선택";
+            if (Editor.SelectedLabel is { } label) return label.IsDefinition ? "참조 정의 선택" : "주석 선택";
             var text = Editor.HasSelection ? Editor.Doc.Text[Editor.Start..Editor.End] : Editor.Doc.Text;
             return (text.Length - text.Count(c => c is '\n' or '\uFFFC')).ToString("N0") + (Editor.HasSelection ? "자 선택" : "자");
         }
@@ -145,6 +145,11 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         if (Editor.SelectedImage != null) ImageRequested?.Invoke();
         else Run(async () => await InsertFiles(await Dialogs.PickImages(true)));
     }
+
+    internal void EditLabel(Func<MarkdownLabel, Action<string>, Task> dialog) => Run(async () =>
+    {
+        if (Editor.SelectedLabel is { } label) await dialog(label, Editor.EditLabel);
+    });
 
     internal void EditImage(Func<DocumentImage, Task<DocumentImage?>> dialog) => Run(async () =>
     {

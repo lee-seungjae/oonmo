@@ -8,12 +8,12 @@ namespace Oonmo;
 // 파일을 열고 나서 연결하는 이미지 디렉터리나 메모리 버퍼는 비교하지 않는다.
 internal sealed record ReferenceUse(string Raw, string Text, Mark Outer, bool OuterKey, ImmutableArray<ReferenceUse.Span> Spans)
 {
-    internal record struct Span(int Length, Mark Marks, bool Key, string? Alt, string? Path, int? Width);
+    internal record struct Span(int Length, Mark Marks, bool Key, string? Alt, string? Path, int? Width, string? Comment = null);
 
     private static IEnumerable<Span> Describe(Rich label)
     {
         foreach (var (a, z, ink) in label.Runs())
-            yield return new(z - a, ink.Marks, ink.IsKeycap, ink.Image?.Alt, ink.Image?.Target, ink.Image?.Width);
+            yield return new(z - a, ink.Marks, ink.IsKeycap, ink.Image?.Alt, ink.Image?.Target, ink.Image?.Width, ink.Label?.Raw);
     }
 
     internal static ReferenceUse Capture(string raw, Rich label, Ink parent) =>
@@ -147,6 +147,13 @@ public static partial class Markdown
         return true;
     }
 
+    // 검증이 끝난 원문에서 표시용 이름만 꺼낸다. 대소문자와 철자는 원문을 따른다.
+    internal static MarkdownLabel DefinitionLabel(string raw)
+    {
+        string line = raw.ReplaceLineEndings("\n").TrimStart(' ', '\t');
+        return new(raw, LabelSpace.Replace(line[1..LabelEnd(line, 0)], " ").Trim());
+    }
+
     // 본문에서 직접 고친 정의도 파일을 읽을 때와 같은 규칙으로 검증한다.
     internal static bool IsDefinition(string text) => AddDefinition(text, new());
 
@@ -162,7 +169,7 @@ public static partial class Markdown
     {
         var table = new ReferenceTable();
         foreach (var b in blocks)
-            if (b.Leaf == Kind.Definition) AddDefinition(b.Text, table);
+            if (b.Leaf == Kind.Definition) AddDefinition(b.DefinitionText, table);
         var targets = new Dictionary<string, string?>(ReferenceEqualityComparer.Instance);
         return (raw, url) =>
         {
@@ -214,14 +221,15 @@ public static partial class Markdown
         {
             var b = blocks[i];
             if (b.Leaf != Kind.Definition) continue;
-            string raw = b.Source ?? b.Text.ReplaceLineEndings(doc.NewLine);
+            string raw = b.Source ?? b.DefinitionText.ReplaceLineEndings(doc.NewLine);
             if (!AddDefinition(raw, table))
             {
                 // 불완전한 정의의 이름을 중복 정의에 연결된 단축 링크로 바꾸지 않는다.
                 var plain = b.As(Kind.Body);
                 blocks[i] = plain with { Source = Serialize(plain, doc.NewLine) };
             }
-            else if (b.Source == null) blocks[i] = b with { Source = raw };
+            else if (!b.IsDefinitionLabel || b.Source == null)
+                blocks[i] = b with { Source = raw, Content = DefinitionLabel(raw).AsRich() };
         }
         ReferenceTable? references = table.Targets.Count == 0 ? null : table;
         string[]? fields = null;

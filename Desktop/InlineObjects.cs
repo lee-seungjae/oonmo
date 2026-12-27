@@ -1,12 +1,14 @@
+using AwAUI.Graphics.Text;
+
 namespace Oonmo;
 
 public sealed partial class EditorSurface
 {
-    private sealed record ImageRun(int Offset, FigureSlot Slot);
-    private sealed record PlacedImage(ImageRun Run, Rect Bounds);
+    private sealed record ObjectRun(int Offset, FigureSlot? Slot = null, TextLayout? Caption = null);
+    private sealed record PlacedObject(ObjectRun Run, Rect Bounds);
 
     // 자리표시자 하나가 본문의 이미지 한 글자에 대응한다.
-    private ImageRun AddImage(ParagraphBuilder builder, Block block, int at, DocumentImage image, float width)
+    private ObjectRun AddImage(ParagraphBuilder builder, Block block, int at, DocumentImage image, float width)
     {
         var key = ImageKey(image);
         if (!images.TryGetValue(key, out var slot))
@@ -23,21 +25,43 @@ public sealed partial class EditorSurface
         return new(at, slot);
     }
 
-    private int? ImageAt(Point point)
+    private ObjectRun AddLabel(ParagraphBuilder builder, int at, MarkdownLabel label, float width)
     {
-        EnsureRows();
-        if (images.Count == 0 || !viewport.Contains(point)) return null;
-        var row = NearestRow(point);
-        return row.Start + row.ImageAt(point);
+        var caption = Engine.CreateLayout(label.Caption, new ParagraphStyle
+        {
+            TextStyle = new() { FontFamilies = Fonts, FontSize = 13, Color = MutedInk },
+            WhiteSpace = WhiteSpace.Pre
+        }, 16384);
+        float w = Math.Min(width, MathF.Ceiling(caption.Width) + 16);
+        builder.AddPlaceholder(new PlaceholderStyle(w, 20, PlaceholderAlignment.Baseline, 16));
+        return new(at, Caption: caption);
     }
 
-    private void DrawImages(Row row)
+    private int? ObjectAt(Point point)
     {
-        foreach (var (run, bounds) in row.Entry.Images)
+        EnsureRows();
+        if (!viewport.Contains(point)) return null;
+        var row = NearestRow(point);
+        return row.Start + row.ObjectAt(point);
+    }
+
+    private void DrawObjects(Row row)
+    {
+        foreach (var (run, bounds) in row.Entry.Objects)
         {
             var rect = bounds.Offset(row.X, row.Y);
             if (!rect.Intersects(viewport) || row.TableClip is { } clip && !rect.Intersects(clip)) continue;
-            var slot = run.Slot;
+            int at = row.Start + run.Offset;
+            bool selected = Editor.Start <= at && at < Editor.End;
+            if (run.Caption is { } caption)
+            {
+                Round(rect, 5, selected ? SelectionColor : InlineLayout.Background);
+                using (Clip(rect))
+                    caption.Paint(dc, new Point(rect.X + 8, MathF.Round(rect.Center.Y - caption.Height / 2)));
+                if (selected) dc.StrokeRoundRect(new(rect, 5), Accent, new(1));
+                continue;
+            }
+            var slot = run.Slot!;
             var ink = row.Block.Content.Styles[run.Offset];
             var image = ink.Image!;
             if (slot.Gif is { } gif) ShowGif(slot, image, gif);
@@ -62,8 +86,6 @@ public sealed partial class EditorSurface
                 }
             }
             else dc.DrawImage(slot.Image, rect);
-            int at = row.Start + run.Offset;
-            bool selected = Editor.Start <= at && at < Editor.End;
             if (selected || slot.Image == null)
                 dc.StrokeRoundRect(new(rect, 4), selected ? Accent : Border, new(selected ? 2 : 1));
             if (ink.Link != null) Line(rect.Left, rect.Bottom + 1, rect.Right, rect.Bottom + 1, Accent);

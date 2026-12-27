@@ -46,6 +46,7 @@ BlockPaste.Run();
 Links.Model();
 InlineDestinations.Run();
 ReferenceLinks.Run();
+MarkdownLabels.Model();
 WordEditing.Model();
 Formatting.Model();
 Deletion.Run();
@@ -107,6 +108,7 @@ RunDesktop((lifetime, window) =>
     }
     FrontmatterTests.Window(lifetime);
     Images.Window(lifetime);
+    MarkdownLabels.Window(lifetime);
     FileSafety.Window(lifetime);
     ImageResizing.Window(lifetime);
     ImagePlayback.Window(lifetime);
@@ -509,13 +511,18 @@ RunDesktop((lifetime, window) =>
     Open("> [가][r]\n>\n> [r]: /q\n\n본문");
     ime.Selection = new TextInputRange(workspace.Editor.Doc.Start(2), workspace.Editor.Doc.Start(2));
     Key(PhysicalKey.Backspace);
-    Eq(workspace.Editor.Doc.Text, "가\n[r]: /q\n본문", "인용 안 정의를 본문과 합치지 않음");
+    Eq(workspace.Editor.Doc.Text, "가\n\uFFFC\n본문", "인용 안 정의를 본문과 합치지 않음");
     int addressEnd = workspace.Editor.Doc.Start(2) - 1;
     ime.Selection = new TextInputRange(addressEnd - 1, addressEnd);
-    Text("새주소");
+    Key(PhysicalKey.F2);
+    WaitForUi(() => lifetime.Windows.Any(w => w.Content is LabelDialog));
+    var definition = lifetime.Windows.Select(w => w.Content).OfType<LabelDialog>().Single();
+    definition.Fill("SourceBox", "[r]: /새주소");
     Eq(workspace.Editor.Doc.Blocks[0].Content.Styles[0].Link, "/q", "정의 입력 중에는 이전 주소 유지");
+    definition.Click("ApplyButton");
+    WaitForUi(() => !window.Model.Busy);
     Key(PhysicalKey.KeyS, ctrl);
-    Eq(workspace.Editor.Doc.Blocks[0].Content.Styles[0].Link, "/새주소", "정의 블록을 떠나기 전 저장해도 링크 갱신");
+    Eq(workspace.Editor.Doc.Blocks[0].Content.Styles[0].Link, "/새주소", "인용 안 정의를 적용하고 저장하면 링크 갱신");
 
     foreach (var (source, at, fragment, expected) in new[]
     {

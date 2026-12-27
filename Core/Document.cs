@@ -29,6 +29,8 @@ internal sealed record LinkTarget(string Url, string? Title = null, bool Angled 
 
 public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage? Image = null)
 {
+    public MarkdownLabel? Label { get; init; }
+    public bool IsObject => Image != null || Label != null;
     internal Keycap? Key { get; init; }
     public bool IsKeycap => Key != null;
     public bool SharesKey(Ink other) => ReferenceEquals(Key, other.Key);
@@ -56,18 +58,21 @@ public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage
 public sealed record Rich(string Text, ImmutableArray<Ink> Styles)
 {
     public static Rich Plain(string text, Ink ink = default) =>
-        new(text, [.. Enumerable.Repeat(ink with { Image = null }, text.Length)]);
+        new(text, [.. Enumerable.Repeat(ink with { Image = null, Label = null }, text.Length)]);
     public int Length => Text.Length;
     public DocumentImage? OnlyImage => Length == 1 ? Styles[0].Image : null;
     internal bool HasReferences => Styles.Any(s => s.Target?.Reference != null || s.Image?.Reference != null);
+    public bool HasObjects => Text.Contains('\uFFFC') && Styles.Any(s => s.IsObject);
+    internal bool HasMultilineLabel => Text.Contains('\uFFFC') &&
+        Styles.Any(s => s.Label is { } label && label.Raw.AsSpan().ContainsAny('\r', '\n'));
     public bool HasImages => Text.Contains('\uFFFC') && Styles.Any(s => s.Image != null);
     public IEnumerable<(int Offset, DocumentImage Image)> Images()
     {
         for (int i = Text.IndexOf('\uFFFC'); i >= 0; i = Text.IndexOf('\uFFFC', i + 1))
             if (Styles[i].Image is { } image) yield return (i, image);
     }
-    public string PlainText => HasImages
-        ? string.Concat(Runs().Select(r => r.Style.Image?.Alt ?? Text[r.Start..r.End])) : Text;
+    public string PlainText => HasObjects
+        ? string.Concat(Runs().Select(r => r.Style.Image?.Alt ?? r.Style.Label?.Raw ?? Text[r.Start..r.End])) : Text;
     public Rich Slice(int start, int length) => new(Text.Substring(start, length), Styles.Slice(start, length));
     public Rich Tail(int start) => Slice(start, Length - start);
     public static Rich operator +(Rich a, Rich b) => new(a.Text + b.Text, a.Styles.AddRange(b.Styles));
@@ -111,8 +116,8 @@ public sealed record Rich(string Text, ImmutableArray<Ink> Styles)
     {
         for (int i = 0, end; i < Length; i = end)
         {
-            for (end = i + 1; end < Length && Styles[i].Image == null && Styles[i].Marks == Styles[end].Marks &&
-                Styles[end].Image == null && Styles[end].SharesKey(Styles[i]) && Styles[end].SharesTarget(Styles[i].Target); end++) { }
+            for (end = i + 1; end < Length && !Styles[i].IsObject && Styles[i].Marks == Styles[end].Marks &&
+                !Styles[end].IsObject && Styles[end].SharesKey(Styles[i]) && Styles[end].SharesTarget(Styles[i].Target); end++) { }
             yield return (i, end, Styles[i]);
         }
     }
@@ -180,6 +185,8 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     public int Number => Marker?.Number ?? 1;
     internal char NumberDelimiter => Marker is { Ordered: true } marker ? marker.Symbol : '.';
     public string NumberMarker => $"{Number}{NumberDelimiter}";
+    internal bool IsDefinitionLabel => Leaf == Kind.Definition && Length == 1 && Content.Styles[0].Label is { IsDefinition: true };
+    internal string DefinitionText => IsDefinitionLabel ? Content.Styles[0].Label!.Raw : Text;
     public bool IsImageParagraph => Leaf == Kind.Body && Content.OnlyImage != null;
 
     // 복사하거나 분리한 목록은 해당 깊이의 글머리로 다시 연다.

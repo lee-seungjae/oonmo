@@ -48,6 +48,8 @@ internal sealed partial class MainWindow : WindowView
         Model.EditorChanged += () => { if (panel is "Link" or "AlertMenu") Dismiss(); };
         Surface.AlertRequested += ShowAlertMenu;
         Surface.DiagramRequested += ShowDiagram;
+        Surface.LabelRequested += () => Model.EditLabel((label, apply) =>
+            Dialog<bool>(new LabelDialog(label, apply)));
         Surface.PropertyPressed += PropertyPressed;
         Model.ImageRequested += () => Model.EditImage(image =>
             Dialog<DocumentImage?>(new ImageDialog(image, Model.ImageDirectory, Model.Dialogs, Model.RemoteImages)));
