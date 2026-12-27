@@ -34,6 +34,8 @@ internal static class MathSyntax
                     body = body[1..^1];
                 return new(text[start..(end + 1)]) { Formula = body };
             }
+            // 평문 달러를 감싼 span 안이나 그 너머에서 수식을 닫지 않는다.
+            if (text[i] == '<' && text.AsSpan(i).StartsWith(LiteralDollar)) return null;
             if (text[i] == '`') inCode = !inCode;
             if (text[i] != '$' || Escaped(text, i)) continue;
             // 금액 뒤에 붙은 코드 예문의 달러를 닫는 기호로 가져오지 않는다.

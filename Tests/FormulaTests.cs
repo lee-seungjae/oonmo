@@ -96,6 +96,7 @@ internal static class FormulaTests
         escape.Move(3);
         escape.Insert("!");
         Eq(Markdown.Read(Markdown.Write(escape.Doc)).Text, "$x$!", "일반 달러 보존");
+        LiteralDollars();
         foreach (var raw in new[] { "$a*b*c$", "$`x_1 + y_2`$", @"$\frac{a_1}{b^2}$", @"$\$5$", "$[x](z)$" })
         {
             var typed = Type(raw);
@@ -113,6 +114,35 @@ internal static class FormulaTests
         Eq(inside.Doc.Text, "앞 \uFFFC 뒤", "수식 내부의 강조·링크·코드 격리");
         Eq(inside.Current.Content.Styles.All(s => s.Has(Mark.Bold)), true, "수식 바깥 서식 유지");
         Eq(Markdown.Write(Type("$a*b*c$").Doc), "$`a*b*c`$", "GitHub 강조와 충돌하지 않는 대체 문법");
+    }
+
+    private static void LiteralDollars()
+    {
+        Eq(Markdown.Write(Type("$a $$").Doc), "$a <span>$</span>$", "연속된 달러의 GitHub 저장 표기");
+        foreach (string text in new[] { "$a $$", "$a $$$", "$a $$ 코드", "$$ $a", "$$$", "$5 $10" })
+        {
+            Eq(Markdown.ReadFile(Markdown.Write(Type(text).Doc)).Text, text, "달러 평문 입력 후 재열기 " + text);
+            var paste = new Editor(Markdown.Read(""));
+            paste.Paste(text);
+            Eq(Markdown.ReadFile(Markdown.Write(paste.Doc)).Text, text, "달러 평문 붙여넣기 후 재열기 " + text);
+        }
+
+        foreach (string raw in new[]
+        {
+            "# $a $$", "- $a $$", "1. $a $$", "- [ ] $a $$", "> $a $$", "> > $a $$", "> [!NOTE]\n> $a $$",
+            "<details>\n<summary>제목</summary>\n\n$a $$\n\n</details>", "| 값 |\n| --- |\n| $a $$ |", "[^a]: $a $$",
+            "**$a $$**", "_$a $$_", "~~$a $$~~", "[$a $$](url)", "`$a $$`", "$a $$x$$"
+        })
+        {
+            var edit = new Editor(Markdown.ReadFile(raw));
+            edit.Move(edit.Doc.Text.Length);
+            edit.Insert("!");
+            var read = Markdown.ReadFile(Markdown.Write(edit.Doc));
+            Eq(read.Text, edit.Doc.Text, "달러가 있는 문단 편집 후 재열기 " + raw);
+            Eq(read.Blocks[^1].Content.Styles.SequenceEqual(edit.Doc.Blocks[^1].Content.Styles), true, "서식과 수식 유지 " + raw);
+        }
+        Eq(Inline(Markdown.Read("$a <span>$</span>$ 뒤 $x$")).Single(), "x", "평문 달러 뒤의 수식만 인식");
+        Eq(Inline(Markdown.Read("$`<span>$</span>`$")).Single(), "<span>$</span>", "백틱 안의 수식 원문 보존");
     }
 
     private static void DisplayDelimiters()
