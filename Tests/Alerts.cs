@@ -11,13 +11,65 @@ internal static class Alerts
         var files = new TestDialogs();
         model.Dialogs = files;
         w.Show();
-        w.Native.SetClientSize(new(640, 380));
         void Key(PhysicalKey key)
         {
             w.KeyDown(key);
             w.KeyUp(key);
         }
-        foreach (var kind in Enum.GetValues<AlertKind>())
+        var kinds = Enum.GetValues<AlertKind>();
+        bool AllAlerts() => kinds.All(k => w.Visible("Slash" + k)) && !w.Visible("SlashAlerts");
+        w.Surface.Focus();
+        w.TextInput("/");
+        Eq(w.Visible("SlashAlerts") && !kinds.Any(k => w.Visible("Slash" + k)), true, "기본 목록에 알림 한 행만 표시");
+        var title = w.Get("SlashAlerts").FirstChild!.NextSibling!;
+        Eq((title.TextContent, title.NextSibling == null), ("알림 ›", true), "펼침 표시는 단축 문법 칸을 비우고 항목명 옆에 배치");
+        foreach (var kind in kinds)
+        {
+            w.Click("SlashAlerts");
+            Eq((AllAlerts(), w.Visible("SlashCode"), model.Editor.Doc.Text), (true, false, "/"),
+                "본문을 바꾸지 않고 알림 다섯 종류만 펼침");
+            w.Click("Slash" + kind);
+            Eq(model.Editor.Current.Alert, kind, "마우스로 알림 선택");
+            model.Undo();
+            Eq((model.Dirty, model.Editor.CanUndo), (false, false), "하위 메뉴에서 삽입한 알림을 한 번에 취소");
+            w.TextInput("/");
+        }
+        w.Click("SlashAlerts");
+        Key(PhysicalKey.Escape);
+        Eq((w.Visible("SlashMenu"), model.Editor.Doc.Text), (false, "/"), "알림 목록에서 Esc는 입력을 남기고 메뉴 닫기");
+
+        model.Blank();
+        w.TextInput("/");
+        w.Click("SlashAlerts");
+        w.Native.SetClientSize(new(640, 380));
+        Key(PhysicalKey.ArrowLeft);
+        var group = w.Get("SlashAlerts");
+        Eq((group.HasClass("linked"), model.Editor.Doc.Text), (true, "/"), "왼쪽 키로 알림 행에 복귀");
+        Eq(w.Get("SlashMenu").GetBoundingClientRect().Contains(Center(group)), true, "좁은 창에서도 복귀한 행이 보임");
+        Key(PhysicalKey.ArrowDown);
+        Eq(w.Get("SlashCode").HasClass("linked"), true, "알림 행을 한 번에 지나감");
+        Key(PhysicalKey.ArrowUp);
+        Key(PhysicalKey.Enter);
+        Eq(AllAlerts() && w.Get("SlashNote").HasClass("linked"), true, "Enter로 열면 첫 번째 알림 선택");
+        Key(PhysicalKey.ArrowUp);
+        Key(PhysicalKey.Enter);
+        Eq(model.Editor.Current.Alert, AlertKind.Caution, "좁은 창에서 키보드로 마지막 알림 선택");
+
+        model.Blank();
+        w.TextInput("/alert");
+        Eq(AllAlerts(), true, "영어로 다섯 종류 찾기");
+        model.Blank();
+        w.TextInput("/경고");
+        Key(PhysicalKey.Enter);
+        Eq(model.Editor.Current.Alert, AlertKind.Warning, "한글로 검색한 종류는 바로 적용");
+        files.NextOpen = new MemoryFile("목록.md", "- 목록");
+        model.LoadFixture();
+        w.TextInput("/");
+        Eq(w.Visible("SlashAlerts"), false, "알림을 삽입할 수 없는 목록에서는 알림 행 숨김");
+        w.TextInput("tip");
+        Eq(w.Visible("SlashTip"), false, "검색으로도 삽입할 수 없는 알림 숨김");
+
+        foreach (var kind in kinds)
         {
             files.NextOpen = new MemoryFile("알림.md", "**설정** 확인");
             model.LoadFixture();
@@ -40,7 +92,7 @@ internal static class Alerts
         model.Blank();
         w.Surface.Focus();
         w.TextInput("/알림");
-        Eq(Enum.GetValues<AlertKind>().All(k => w.Visible("Slash" + k)), true, "한글로 다섯 종류 찾기");
+        Eq(AllAlerts(), true, "한글로 다섯 종류 찾기");
         w.Click("SlashTip");
         Eq((model.Editor.Current.Alert, model.Editor.Doc.Text), ((AlertKind?)AlertKind.Tip, ""), "빈 알림에서 입력 대기");
         w.TextInput("첫째");

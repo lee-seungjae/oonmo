@@ -10,6 +10,10 @@ internal sealed partial class MainWindow
             Aliases.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly SlashItem AlertGroup = new("Alerts", "알림", "", "");
+    private static readonly SlashItem[] AlertCommands = AlertStyle.All.Select(a =>
+        new SlashItem(a.Title, $"알림 · {a.Label}", a.Title, $"alert {a.Title}", Alert: a)).ToArray();
+
     private static readonly SlashItem[] BlockCommands =
     [
         .. Enumerable.Range(1, 6).Select(n => new SlashItem($"H{n}", $"제목 {n}", new string('#', n),
@@ -18,8 +22,8 @@ internal sealed partial class MainWindow
         new("Number", "번호 목록", "1.", "number ordered list", Kind.Number),
         new("Task", "체크리스트", "[ ]", "task todo checklist 할일", Kind.Task),
         new("Quote", "인용문", ">", "quote", Kind.Quote),
-        .. AlertStyle.All.Select(a => new SlashItem(a.Title, $"알림 · {a.Label}", a.Title,
-            $"alert {a.Title}", Alert: a)),
+        AlertGroup,
+        .. AlertCommands,
         new("Code", "코드 블록", "```", "code", Kind.Code),
         new("Rule", "구분선", "---", "divider rule hr", Kind.Rule),
         new("Table", "표", "", "table 테이블"),
@@ -33,6 +37,9 @@ internal sealed partial class MainWindow
     private Editor.BlockShortcut? slash;
     private SlashItem[] choices = [];
     private int highlighted;
+
+    // 같은 다섯 항목이 보이는 /알림 검색과 직접 펼친 하위 메뉴를 구분한다.
+    private bool InAlertSubmenu => ReferenceEquals(choices, AlertCommands);
 
     private void BeginSlash()
     {
@@ -59,7 +66,9 @@ internal sealed partial class MainWindow
             Kind.Bullet or Kind.Number or Kind.Task => editor.Current.Kind != item.Style,
             Kind.Code => editor.CanFormatBlock && !editor.Current.Content.HasObjects,
             Kind.Quote => editor.CanFormatBlock && !editor.Current.Quoted,
-            null when item.Alert != null => editor.CanSetAlert,
+            // 기본 목록에서는 한 행으로 묶고 검색할 때는 종류를 바로 선택하게 한다.
+            null when item == AlertGroup => query.Length == 0 && editor.CanSetAlert,
+            null when item.Alert != null => query.Length != 0 && editor.CanSetAlert,
             null when item.Id == "Details" => editor.CanInsertDetails,
             not null => editor.CanFormatBlock && editor.Current.Kind != item.Style,
             // 메뉴가 열리는 위치에서는 표도 삽입할 수 있다. '표'를 조합하는 중에도 항목을 유지한다.
@@ -71,8 +80,9 @@ internal sealed partial class MainWindow
             if (editor.Composition == null) CloseSlash();
             return;
         }
+        int index = InAlertSubmenu ? Array.IndexOf(matches, AlertGroup) : 0;
         choices = matches;
-        HighlightSlash(0);
+        HighlightSlash(Math.Max(0, index));
     }
 
     private void HighlightSlash(int index)
@@ -99,6 +109,7 @@ internal sealed partial class MainWindow
             {
                 case PhysicalKey.ArrowDown: HighlightSlash(highlighted + 1); return true;
                 case PhysicalKey.ArrowUp: HighlightSlash(highlighted - 1); return true;
+                case PhysicalKey.ArrowLeft when InAlertSubmenu: FilterSlash(); return true;
                 case PhysicalKey.Enter or PhysicalKey.NumpadEnter: ChooseSlash(choices[highlighted]); return true;
                 case PhysicalKey.Escape: CloseSlash(); return true;
             }
@@ -112,6 +123,13 @@ internal sealed partial class MainWindow
     private void ChooseSlash(SlashItem item)
     {
         if (slash is not { } input || Model.Busy) return;
+        if (item == AlertGroup)
+        {
+            // 종류를 고를 때까지 본문과 슬래시 입력 기록을 그대로 둔다.
+            choices = AlertCommands;
+            HighlightSlash(0);
+            return;
+        }
         CloseSlash();
         Model.Edit(() =>
         {
@@ -143,7 +161,7 @@ internal sealed partial class MainWindow
         var menu = new Div
         {
             Id = "SlashMenu", Key = "SlashMenu", Ref = RefFor("SlashMenu"), Class = "popup slash-menu",
-            AriaLabel = "블록 삽입",
+            AriaLabel = InAlertSubmenu ? "알림 종류" : "블록 삽입",
             Style = FormattableString.Invariant($"left:{x}px;top:{y}px;width:{width}px;height:{height}px;")
         };
         for (int i = 0; i < choices.Length; i++)
@@ -163,7 +181,7 @@ internal sealed partial class MainWindow
                 icon.Children.Add(new AwAUI.UI.Svg(glyph) { Width = 19, Height = 19 });
             else icon.Children.Add(item.Id);
             button.Children.Add(icon);
-            button.Children.Add(Box("grow", item.Title));
+            button.Children.Add(Box("grow", item == AlertGroup ? $"{item.Title} ›" : item.Title));
             if (item.Shortcut.Length != 0) button.Children.Add(Box("small", item.Shortcut));
             menu.Children.Add(button);
         }

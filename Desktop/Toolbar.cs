@@ -23,6 +23,7 @@ internal sealed partial class MainWindow
         ["HighlightButton"] = Icon("M15.5 3L7 11.5L12.5 17L21 8.5Z M8 12.5L5 15.5L8.5 19L11.5 16 M3 21H12"),
         ["CodeButton"] = Icon("M7 7L2 12L7 17 M17 7L22 12L17 17 M10 20L14 4"),
         ["RuleButton"] = Icon("M3 12H21"),
+        ["AlertsButton"] = Icon("M3 3V21 M8 4V9 M8 12V12.2 M13 5H21 M13 11H19 M8 18H21"),
         ["DetailsButton"] = Icon("M3 6L6 9L9 6 M13 7H21 M6 13V20 M11 14H21 M11 19H18"),
         ["DisplayMathButton"] = Icon("M19 7V4H5L13 12L5 20H19V17"),
         ["InlineMathButton"] = Icon("M13 4Q9 2 8 7L6 17Q5 22 2 20 M4 10H11 M14 11L20 19 M21 11L12 19"),
