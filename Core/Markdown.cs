@@ -1589,11 +1589,11 @@ public static partial class Markdown
         HashSet<int>? breakParts = null;
         var pairs = new List<(int Open, int Close)>();
         var active = new List<(string Open, string Close)>();
-        void Update(List<(string Open, string Close)> next, bool newKey = false)
+        void Update(List<(string Open, string Close)> next, bool newKey = false, bool newLink = false)
         {
             int shared = 0;
             while (shared < active.Count && shared < next.Count && active[shared] == next[shared] &&
-                !(newKey && next[shared].Open == "<kbd>")) shared++;
+                !(newKey && next[shared].Open == "<kbd>") && !(newLink && next[shared].Open == "[")) shared++;
             for (int i = active.Count - 1; i >= shared; i--)
             {
                 pairs.Add((openings.Pop(), parts.Count));
@@ -1639,7 +1639,8 @@ public static partial class Markdown
                 if (flags.HasFlag(Mark.Strike)) marks.Add(("~~", "~~"));
             }
             if (a < referenceEnd) continue;
-            if (ink.Target is { Reference: { } use } origin && (a == 0 || !rich.Styles[a - 1].SharesTarget(origin)))
+            bool newLink = ink.HasLinkSyntax && !rich.ContinuesLink(a);
+            if (newLink && ink.Target is { Reference: { } use } origin)
             {
                 int end = z;
                 while (end < rich.Length && rich.Styles[end].SharesTarget(origin)) end++;
@@ -1689,7 +1690,7 @@ public static partial class Markdown
             }
             if (ink.IsKeycap) marks.Insert(keyInsideLink ? marks.Count : 0, ("<kbd>", "</kbd>"));
             AddMarks(inside);
-            Update(marks, newKey);
+            Update(marks, newKey, newLink);
             output.Clear();
             if (autoUrl != null) output.Append('<').Append(autoUrl).Append('>');
             else if (ink.Label is { } label) output.Append(MathSyntax.Write(label, rich, a));

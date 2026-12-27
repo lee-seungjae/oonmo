@@ -28,7 +28,7 @@ public static class RecoveryFormat
     internal sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
         string? LinkTitle = null, bool LinkAngled = false, bool AutoLink = false, string? LinkSourceUrl = null,
         bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false, string? Label = null,
-        MarkTags? Tags = null);
+        MarkTags? Tags = null, bool LinkStart = false);
     internal sealed record Cell(int Column, bool Header, ColumnAlignment Alignment, string? Divider, string? Extra);
     internal sealed record OldParagraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source,
         bool Done, int Number, string Language, int Depth, ImmutableArray<SourceLine> Lines, Cell? Cell,
@@ -66,13 +66,16 @@ public static class RecoveryFormat
         }
 
         var blocks = document.Blocks.Select(b => new Paragraph(b.Leaf, b.Text,
-            b.Content.Runs().Select(r => new Run(r.End - r.Start, r.Style.Marks, r.Style.Target?.Url,
-                SaveImage(r.Style.Image), r.Style.Target?.Title, r.Style.Target?.Angled ?? false,
-                r.Style.Target?.AutoLink ?? false, r.Style.Target?.SourceUrl,
-                r.Style.IsKeycap ? r.Start == 0 || !r.Style.SharesKey(b.Content.Styles[r.Start - 1]) : null,
-                r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target) ? null : r.Style.Target?.Reference,
-                r.Style.Target?.Reference != null && r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target),
-                r.Style.Label?.Raw, r.Style.Tags)).ToArray(),
+            b.Content.Runs().Select(r =>
+            {
+                var link = r.Style.Target;
+                bool continues = b.Content.ContinuesLink(r.Start);
+                return new Run(r.End - r.Start, r.Style.Marks, link?.Url, SaveImage(r.Style.Image),
+                    link?.Title, link?.Angled ?? false, link?.AutoLink ?? false, link?.SourceUrl,
+                    r.Style.IsKeycap ? r.Start == 0 || !r.Style.SharesKey(b.Content.Styles[r.Start - 1]) : null,
+                    continues ? null : link?.Reference, continues && link?.Reference != null,
+                    r.Style.Label?.Raw, r.Style.Tags, link != null && !continues);
+            }).ToArray(),
             b.Eol, b.Source, b.Language,
             b.Lines, b.UnclosedFence, b.OriginalTightStart, b.Path, b.Margins, b.OriginalPrefix,
             b.Divider, b.Extra, b.IndentedCode, b.Note?.Id)).ToArray();
@@ -198,6 +201,10 @@ public static class RecoveryFormat
                         : r.Link == null ? null : new(r.Link, r.LinkTitle, r.LinkAngled, r.AutoLink, r.LinkSourceUrl)
                             { Reference = r.Reference }
                 };
+                // LinkStart가 없는 이전 복구본도 서식만 달라진 일반 링크는 하나로 이어 준다.
+                if (!r.LinkStart && ink.Target is { AutoLink: false, Reference: null } link &&
+                    styles.Count > 0 && styles[^1].Target == link)
+                    ink = ink with { Target = styles[^1].Target };
                 for (int i = 0; i < r.Length; i++) styles.Add(ink);
             }
             if (styles.Count != b.Text.Length) throw new InvalidDataException();

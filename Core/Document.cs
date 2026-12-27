@@ -56,9 +56,8 @@ public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage
         init => Target = value == null ? null : new(value);
     }
 
-    // 주소가 같아도 연속한 자동 링크나 참조형 링크는 개별적으로 편집한다.
-    internal bool SharesTarget(LinkTarget? target) =>
-        target is { AutoLink: true } or { Reference: not null } ? ReferenceEquals(Target, target) : Target == target;
+    // 주소와 제목이 같아도 한 링크 안의 글자만 같은 대상을 공유한다.
+    internal bool SharesTarget(LinkTarget? target) => ReferenceEquals(Target, target);
     internal Ink Common(Ink other) => new Ink(Marks & other.Marks)
     {
         Target = SharesTarget(other.Target) ? Target : null,
@@ -98,16 +97,23 @@ public sealed record Rich(string Text, ImmutableArray<Ink> Styles)
     public Rich Tail(int start) => Slice(start, Length - start);
     public static Rich operator +(Rich a, Rich b) => new(a.Text + b.Text, a.Styles.AddRange(b.Styles));
 
-    // 같은 클립보드 조각을 연달아 붙여넣어도 원본과 복사본의 키가 하나로 합쳐지지 않게 한다.
-    internal Rich CopyKeycaps()
+    internal bool ContinuesLink(int at) =>
+        at > 0 && Styles[at].HasLinkSyntax && Styles[at].SharesTarget(Styles[at - 1].Target);
+
+    // 같은 조각을 연달아 붙여도 링크와 키가 합쳐지지 않도록 붙여넣을 때마다 새로 만든다.
+    internal Rich CopyKeysAndLinks()
     {
         ImmutableArray<Ink>.Builder? copy = null;
         for (int i = 0; i < Length; i++)
         {
-            if (!Styles[i].IsKeycap) continue;
+            var ink = Styles[i];
+            if (!ink.IsKeycap && !ink.HasLinkSyntax) continue;
             copy ??= Styles.ToBuilder();
-            var key = i > 0 && Styles[i].SharesKey(Styles[i - 1]) ? copy[i - 1].Key : new Keycap();
-            copy[i] = Styles[i] with { Key = key };
+            if (ink.IsKeycap)
+                ink = ink with { Key = i > 0 && ink.SharesKey(Styles[i - 1]) ? copy[i - 1].Key : new Keycap() };
+            if (ink.Target is { } link)
+                ink = ink with { Target = ContinuesLink(i) ? copy[i - 1].Target : link with { } };
+            copy[i] = ink;
         }
         return copy == null ? this : this with { Styles = copy.ToImmutable() };
     }
@@ -254,12 +260,16 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     internal Block DetachReferences(Func<string, string, bool>? keep = null)
     {
         ImmutableArray<Ink>.Builder? styles = null;
+        LinkTarget? detached = null;
         for (int i = 0; i < Length; i++)
         {
             var ink = Content.Styles[i];
             if (ink.Target?.Reference == null && ink.Image?.Reference == null) continue;
             if (ink.Target is { Reference: { } use } link && keep?.Invoke(use.Raw, link.Url) != true)
-                ink = ink with { Target = link with { Reference = null } };
+            {
+                if (!Content.ContinuesLink(i)) detached = link with { Reference = null };
+                ink = ink with { Target = detached };
+            }
             if (ink.Image is { Reference: { } raw } image && keep?.Invoke(raw, image.Target) != true)
                 ink = ink with { Image = image with { Reference = null } };
             if (ink == Content.Styles[i]) continue;

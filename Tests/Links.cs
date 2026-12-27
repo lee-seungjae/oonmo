@@ -553,6 +553,56 @@ static class Links
         Eq(Markdown.Write(RecoveryFormat.Read(archive)), replaced, "복구본에서도 제목이 다른 링크를 구분");
     }
 
+    private static void AdjacentLinks()
+    {
+        const string pair = "[하나](a.md)[둘](a.md)";
+        var editor = new Editor(Markdown.ReadFile(pair));
+        editor.Move(1);
+        editor.SetLink("b.md");
+        Eq(Markdown.Write(editor.Doc), "[하나](b.md)[둘](a.md)", "같은 주소라도 캐럿이 놓인 링크만 변경");
+        editor.Undo();
+        editor.Select(0, 2);
+        editor.SetLink(null);
+        Eq(Markdown.Write(editor.Doc), "하나[둘](a.md)", "선택한 첫 링크만 해제");
+        editor.Undo();
+        editor.Move(2);
+        editor.Insert("사이");
+        Eq(Markdown.Write(editor.Doc), "[하나](a.md)사이[둘](a.md)", "두 링크 사이에 평문 입력");
+        editor.Undo();
+        editor.Select(0, 3);
+        Eq(editor.CurrentLink, null, "두 링크에 걸친 선택은 단일 링크가 아님");
+
+        foreach (string first in new[] { "하나", "**하나**", "**하**나", "![그림](a.png)", "![그림](a.png)하나" })
+        {
+            string raw = $"[{first}](a.md '제목')[둘](a.md '제목')";
+            var edit = new Editor(Markdown.ReadFile(raw));
+            edit.Move(edit.Doc.Text.Length);
+            edit.Insert("!");
+            string saved = Markdown.Write(edit.Doc);
+            Eq(saved, raw + "!", "같은 줄을 편집해도 링크 경계 유지 " + first);
+            var read = new Editor(Markdown.ReadFile(saved));
+            read.Move(0);
+            read.SetLink("b.md");
+            Eq(Markdown.Write(read.Doc), $"[{first}](b.md '제목')[둘](a.md '제목')!", "재열기 후 한 링크만 변경 " + first);
+        }
+
+        const string mixed = "[**하**나](a.md)";
+        var paste = new Editor(Markdown.ReadFile(mixed));
+        paste.Select(0, 2);
+        var clip = paste.CopySelection();
+        paste.Move(2);
+        paste.Paste(clip);
+        paste.Paste(clip);
+        Eq(Markdown.Write(paste.Doc), mixed + mixed + mixed, "같은 링크를 연달아 붙여도 각각 유지");
+        using var memory = new MemoryStream();
+        using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, paste.Doc);
+        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+        var recovered = new Editor(RecoveryFormat.Read(archive));
+        recovered.Move(3);
+        recovered.SetLink("b.md");
+        Eq(Markdown.Write(recovered.Doc), mixed + "[**하**나](b.md)" + mixed, "복구 후 가운데 링크의 모든 서식을 함께 변경");
+    }
+
     private static void DocumentLinks()
     {
         static LinkAddress? Read(string raw) =>
@@ -593,6 +643,7 @@ static class Links
         AngleLinks();
         AutoLinks.Model();
         LinkTitles();
+        AdjacentLinks();
         LinkReferences();
         DocumentLinks();
         var editor = new Editor(Markdown.Read("앞**제주**도뒤"));
@@ -759,6 +810,19 @@ static class Links
         Eq(Markdown.Write(surface.Editor.Doc), "가나다라", "해제 버튼으로 주소만 제거");
         Press(PhysicalKey.KeyZ, ctrl);
         Eq(surface.Editor.CurrentLink, Other, "링크 해제 실행 취소");
+
+        open("[하나](a.md)[둘](a.md)");
+        surface.Editor.Select(0, 2);
+        Press(PhysicalKey.KeyK, ctrl);
+        window.TextInput("b.md");
+        Press(PhysicalKey.Enter);
+        Eq(Markdown.Write(surface.Editor.Doc), "[하나](b.md)[둘](a.md)", "Ctrl+K로 선택한 첫 링크만 변경");
+        Press(PhysicalKey.KeyZ, ctrl);
+        surface.Editor.Move(1);
+        Press(PhysicalKey.KeyK, ctrl);
+        using (window.Capture()) { }
+        Click(Center(window.Get("RemoveLinkButton")));
+        Eq(Markdown.Write(surface.Editor.Doc), "하나[둘](a.md)", "실행 취소 후 캐럿이 놓인 첫 링크만 해제");
 
         open("앞뒤");
         surface.Editor.Move(1);

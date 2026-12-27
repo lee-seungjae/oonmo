@@ -885,7 +885,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         for (int k = 0; k < blocks.Count; k++)
         {
             var block = blocks[k];
-            var content = block.Content.CopyKeycaps();
+            var content = block.Content.CopyKeysAndLinks();
             string text = CleanInput(block.Text, content);
             if (text != block.Text) blocks[k] = block.Edit(content with { Text = text });
             else if (content != block.Content) blocks[k] = block with { Content = content };
@@ -1305,7 +1305,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
 
-    // 한 링크 안에서도 글자별 서식은 다를 수 있다. 주소와 제목이 같은 구간을 한 번에 편집한다.
+    // 한 링크 안에서는 글자별 서식이 달라도 함께 편집한다.
     private (int From, int To, LinkTarget? Target) LinkRange()
     {
         int from = Doc.Locate(Start).Offset, to = from + End - Start;
