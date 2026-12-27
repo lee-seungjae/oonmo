@@ -36,7 +36,7 @@ static class Checks
         editor.Redo();
         Eq(editor.Doc.Blocks[1].Source, null, "redo source");
         foreach (var (input, kind) in new[] { ("# ",Kind.H1), ("### ",Kind.H3), ("- ",Kind.Bullet),
-            ("1. ",Kind.Number),("[] ",Kind.Task),("- [ ] ",Kind.Task),("> ",Kind.Quote),("```",Kind.Code) })
+            ("1. ",Kind.Number),("[] ",Kind.Task),("- [ ] ",Kind.Task),("> ",Kind.Quote) })
         {
             var e = Type(input);
             Eq(e.Current.Kind, kind, "block shortcut " + input);
@@ -79,6 +79,7 @@ static class Checks
         ime.Delete(true);
         Eq(ime.Doc.Text, "한", "grapheme");
         var block = Type("```");
+        block.Enter();
         block.Insert("**literal**");
         block.Enter(); block.Insert("# abc");
         Eq(Markdown.Read(Markdown.Write(block.Doc)).Text, "**literal**\n# abc", "code opaque");

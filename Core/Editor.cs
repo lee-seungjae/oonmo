@@ -1216,7 +1216,6 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             // **+** 뒤에 공백을 넣어도 서식을 지정한 기호는 글머리표로 바꾸지 않는다.
             "- " or "* " or "+ " when value.Styles[0].Marks == Mark.Plain => Kind.Bullet,
             "[] " or "[ ] " or "[x] " or "[X] " => Kind.Task,
-            "```" when !value.HasObjects => Kind.Code,
             "---" when row.Length == at => Kind.Rule,
             _ when Regex.IsMatch(left, @"^\d{1,9}[.)] $") => Kind.Number,
             _ => null
@@ -1670,12 +1669,28 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(new(next, pos, pos));
     }
 
+    private bool TryEnterCodeBlock(Block row)
+    {
+        // 원문에서 읽은 예문이나 이미 서식이 있는 글자는 언어 이름으로 소비하지 않는다.
+        if (row.Leaf != Kind.Body || row.Kind == Kind.Task || row.Source != null || HasSelection ||
+            !row.Text.StartsWith("```", StringComparison.Ordinal) || Caret != Doc.Start(Row) + row.Length ||
+            row.Content.Styles.AsSpan().ContainsAnyExcept(default(Ink))) return false;
+
+        string language = row.Text[3..].Trim(' ', '\t');
+        if (language.Contains('`') || language.Any(char.IsWhiteSpace)) return false;
+        var code = row.As(Kind.Code) with { Content = Rich.Plain(""), Language = language };
+        int start = Caret - row.Length;
+        Apply(new(Doc.Change(Row, 1, code), start, start));
+        return true;
+    }
+
     public void Enter(bool after = false, bool lineBreak = false)
     {
         if (SourceMode) { Insert(Doc.NewLine, false); return; }
         var row = Current;
         if (row.Note != null && !after) { Apply(Replace("\n", lineBreak: true)); return; }
         if (EnterDetails(after, lineBreak)) return;
+        if (!after && !lineBreak && TryEnterCodeBlock(row)) return;
         if (lineBreak && Doc.Blocks[Doc.Locate(Start).Index].Kind == Kind.Summary) lineBreak = false;
         if (row.Cell != null && (after || !lineBreak))
         {

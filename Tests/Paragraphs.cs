@@ -7,6 +7,7 @@ static class Paragraphs
     {
         IndentedCode();
         FencedCode();
+        FenceShortcut();
 
         static void RoundTrip(Editor e, string expected, string label)
         {
@@ -362,11 +363,79 @@ static class Paragraphs
         literal.Insert("&nbsp;");
         RoundTrip(literal, "\\<br>\n\n\\&nbsp;", "literal text is escaped");
         var code = Type("```");
+        code.Enter();
         code.Insert("<br>");
         code.Enter(lineBreak: true);
         code.Enter();
         code.Insert("&nbsp;");
         RoundTrip(code, "```\n<br>\n\n&nbsp;\n```", "code is opaque");
+    }
+
+    private static void FenceShortcut()
+    {
+        foreach (string language in new[] { "", "csharp", "C++", "f#", "vb.net", "unknown-lang" })
+        {
+            string header = "```" + language;
+            var e = Type(header);
+            Eq((e.Current.Kind, e.Current.Text), (Kind.Body, header), $"Enter 전에는 펜스와 언어를 편집 {language}");
+            e.Enter();
+            Eq((e.Current.Kind, e.Current.Language, e.Current.Text, e.Caret), (Kind.Code, language, "", 0),
+                $"빈 코드 블록의 첫 글자부터 입력 {language}");
+            e.Undo();
+            Eq((e.Current.Kind, e.Current.Text, e.Caret), (Kind.Body, header, header.Length), "펜스 변환만 실행 취소");
+            e.Redo();
+            e.Insert("int x = 1;");
+            string saved = Markdown.Write(e.Doc);
+            Eq(saved, header + "\nint x = 1;\n```", "코드 본문과 언어를 분리해 저장");
+            var block = Markdown.ReadFile(saved).Blocks.Single();
+            Eq((block.Kind, block.Language, block.Text), (Kind.Code, language, "int x = 1;"), "재열기 후 코드와 언어 유지");
+        }
+
+        foreach (var (language, source) in new[] { ("mermaid", "graph TD"), ("math", "x") })
+        {
+            var figure = Type("```" + language);
+            figure.Enter();
+            Eq(figure.Current.IsFigure, true, $"펜스 단축키로 빈 개체 생성 {language}");
+            if (language == "math") figure.ApplyMath(source, display: true);
+            else figure.ApplyMermaid(source);
+            var read = Markdown.ReadFile(Markdown.Write(figure.Doc)).Blocks.Single();
+            Eq((read.Language, read.Text), (language, source), $"개체 편집 후 재열기 {language}");
+        }
+
+        var literal = Type("```md");
+        literal.Enter();
+        literal.Insert("```");
+        literal.Enter();
+        literal.Insert("예시");
+        literal.Enter(after: true);
+        Eq(literal.Current.Kind, Kind.Body, "Ctrl+Enter로 코드 블록을 나감");
+        Eq(Markdown.ReadFile(Markdown.Write(literal.Doc)).Blocks[0].Text, "```\n예시", "코드 안의 백틱은 그대로 보존");
+
+        foreach (string prefix in new[] { "> ", "- " })
+        {
+            var nested = Type(prefix + "```py");
+            nested.Enter();
+            nested.Insert("pass");
+            var block = Markdown.ReadFile(Markdown.Write(nested.Doc)).Blocks.Single();
+            Eq((block.Language, block.Text, block.Quoted, block.IsList), ("py", "pass", prefix == "> ", prefix == "- "),
+                "코드 블록 변환 후 인용과 목록 경로 유지");
+        }
+
+        var example = new Editor(Markdown.ReadFile(@"\`\`\`cs"));
+        example.Move(example.Current.Length);
+        example.Enter();
+        Eq(example.Doc.Blocks[0].Text, "```cs", "기존 문서에서 이스케이프한 예문은 Enter로 변환하지 않음");
+        var inline = Type("");
+        inline.Toggle(Mark.Code);
+        inline.Insert("```cs");
+        inline.Enter();
+        Eq(inline.Doc.Blocks[0].Text, "```cs", "인라인 코드 안의 펜스는 변환하지 않음");
+        var soft = Type("```cs");
+        soft.Enter(lineBreak: true);
+        Eq(soft.Doc.Text, "```cs\n", "Shift+Enter는 줄바꿈만 입력");
+        var sentence = Type("```int x = 1;");
+        sentence.Enter();
+        Eq(sentence.Doc.Blocks[0].Text, "```int x = 1;", "여러 단어를 언어 이름으로 소비하지 않음");
     }
 
     private static void FencedCode()

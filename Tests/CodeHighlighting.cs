@@ -83,6 +83,15 @@ internal static class CodeHighlighting
             return false;
         }
 
+        open("");
+        foreach (char c in "```python") window.TextInput(c.ToString());
+        window.KeyDown(PhysicalKey.Enter);
+        window.KeyUp(PhysicalKey.Enter);
+        window.TextInput(Python);
+        Eq((surface.Editor.Current.Language, surface.Editor.Current.Text), ("python", Python),
+            "펜스 단축키 뒤에 입력한 첫 줄부터 코드로 표시");
+        Eq(RedKeyword(), true, "직접 입력한 언어의 구문 강조를 즉시 표시");
+
         open(Fence);
         var editor = surface.Editor;
         Eq(RedKeyword(), true, "본문에 Python 키워드 색상 표시");
