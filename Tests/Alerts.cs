@@ -146,6 +146,19 @@ internal static class Alerts
         w.Click("AlertQuote");
         Eq(Markdown.Write(model.Editor.Doc), "> 첫째\n>\n> 둘째", "제목 메뉴로 일반 인용문 전환");
 
+        var numbered = new MemoryFile("번호 목록.md", "> [!NOTE]\n> 가");
+        files.NextOpen = numbered;
+        model.LoadFixture();
+        w.Surface.Focus();
+        model.Editor.Select(0, 1);
+        Key(PhysicalKey.Backspace);
+        foreach (char c in "2. 둘째") w.TextInput(c.ToString());
+        model.Save();
+        files.NextOpen = numbered;
+        model.LoadFixture();
+        Eq((model.Editor.Current.Alert, model.Editor.Current.Kind, model.Editor.Current.Number, model.Editor.Doc.Text),
+            ((AlertKind?)AlertKind.Note, Kind.Number, 2, "둘째"), "알림 첫 줄에 입력한 2번 목록을 저장하고 다시 열기");
+
         files.NextOpen = new MemoryFile("구분선.md", "---");
         model.LoadFixture();
         w.Click("ParagraphButton");
@@ -240,6 +253,7 @@ internal static class Alerts
         foreach (string raw in new[]
         {
             "> [!cAuTiOn]  \r\n> Caution\r\n", "> [!NOTE]\n>\n> 한 문단", "> [!NOTE]\n> - 가\n> - 나",
+            "> [!NOTE]\n> 1. 첫째", "> [!NOTE]\n> 2. 평문", "> [!NOTE]\n> - 2. 안쪽",
             "> [!NOTE]\n> | 열 |\n> | --- |\n> | 값 |", "> [!TIP]\n> ```\n> 코드\n> ```",
             "> [!NOTE]\n> > 인용", "> [!NOTE]\n> 본문\n> [!TIP]\n> 하나의 알림", "> [!TIP]\n그대로"
         })
@@ -287,6 +301,26 @@ internal static class Alerts
             editList.Undo();
             Eq(Markdown.Write(editList.Doc), header + list, "삭제 취소 시 원래 알림과 목록 복원");
         }
+        // #170. 알림 표식에 바로 이어지는 번호 목록은 1부터 시작할 때만 문단을 끊는다.
+        foreach (string item in new[] { "2. 둘째", "0. 시작", "2) 둘째", "2. [ ] 할 일", "2) [x] 완료", "2. " })
+        {
+            var editor = new Editor(Markdown.ReadFile("> [!tip]  \r\n> 가"));
+            editor.Select(0, 1);
+            editor.Delete(true);
+            foreach (char c in item) editor.Insert(c.ToString());
+            string savedList = Markdown.Write(editor.Doc);
+            Eq(savedList, "> [!tip]  \r\n>\r\n> " + item, $"알림 표식과 첫 번호 사이에 빈 인용 줄 추가 {item}");
+            var read = Markdown.ReadFile(savedList);
+            var first = read.Blocks.Single();
+            Eq((first.Alert, first.Marker, first.Text), (editor.Current.Alert, editor.Current.Marker, editor.Current.Text),
+                $"알림과 첫 번호, 구분자, 체크 상태 복원 {item}");
+            Eq(Markdown.Write(read), savedList, "다시 저장해도 빈 인용 줄은 하나만 유지");
+            editor.SetSourceMode(true);
+            Eq(editor.Row, 2, "소스 모드에서 빈 인용 줄 다음의 번호 항목으로 이동");
+            editor.SetSourceMode(false);
+            Eq(editor.Current.Marker, first.Marker, "본문 모드로 돌아와도 첫 번호 유지");
+        }
+
         var rule = new Editor(Markdown.Read("> [!NOTE]\n>\n> ---"));
         Eq(rule.CanSetAlert, true, "구분선으로 시작하는 기존 알림은 종류 변경 가능");
         rule.SetAlert(0, AlertKind.Tip);

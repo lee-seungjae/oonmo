@@ -11,10 +11,12 @@ public sealed record AlertInfo(AlertKind Kind, string? Opening = null)
     internal string Header(string newline, Block? first = null)
     {
         string header = Opening ?? $"> {Marker}{newline}";
-        // 빈 글머리는 알림 표식의 문단을 끊지 못하고 '-'는 제목 밑줄이 된다.
-        // 표식 바로 아래의 목록에만 빈 인용 줄을 보충하고 기존 간격은 유지한다.
-        if (first is { Kind: Oonmo.Kind.Bullet or Oonmo.Kind.Number, Length: 0, Source: null or "",
-            Path: [_, { Kind: ContainerKind.List }, _] } && header.AsSpan().TrimEnd() is [.., ']'])
+        // 1 이외의 번호와 빈 글머리는 알림 표식의 문단을 끊지 못한다.
+        // 중첩 목록은 표식 바로 아래의 목록을 기준으로 판단한다.
+        bool needsGap = first is { Path: [_, { List: { Ordered: true, First: not 1 } }, ..] }
+            or { Kind: Oonmo.Kind.Bullet or Oonmo.Kind.Number, Length: 0, Source: null or "",
+                Path: [_, { Kind: ContainerKind.List }, _] };
+        if (needsGap && header.AsSpan().TrimEnd() is [.., ']'])
             header += ">" + newline;
         return header;
     }
