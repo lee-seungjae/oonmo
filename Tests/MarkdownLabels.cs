@@ -7,6 +7,7 @@ static class MarkdownLabels
 {
     public static void Model()
     {
+        CommentBreaks();
         const string memo = "<!-- 작성 중 -->";
         const string hidden = "<!--\r\n**작성 메모**\r\n\r\n# 제목\r\n- ![그림](https://example.org/test.png)\r\n[r]: /hidden\r\n-->";
         const string source = "앞" + memo + "뒤\r\n\r\n" + hidden + "\r\n다음 [r]";
@@ -109,11 +110,73 @@ static class MarkdownLabels
         Eq(new SearchResults(links.Doc, "문서").Matches.Length, 4, "소스 모드에서는 사용처와 정의를 모두 검색");
     }
 
+    private static void CommentBreaks()
+    {
+        const string memo = "<!-- 주석 -->";
+        foreach (var (first, rest) in new[] { ("", ""), ("- ", "  "), ("5. ", "   "), ("> ", "> "), ("> - ", ">   ") })
+        {
+            var editor = new Editor(Markdown.ReadFile(first + memo));
+            editor.Move(1);
+            editor.Enter(lineBreak: true);
+            editor.Insert("본문");
+            editor.Select(2, 4);
+            editor.Toggle(Mark.Bold);
+            string saved = Markdown.Write(editor.Doc);
+            Eq(saved, first + memo + "\n" + rest + "<br>**본문**", "주석 다음 줄에 강제 개행과 서식 기록");
+            var block = Markdown.ReadFile(saved).Blocks.Single();
+            Eq(block.Text, "\uFFFC\n본문", "주석과 본문을 한 문단으로 복원");
+            Eq(block.Path.SequenceEqual(editor.Current.Path), true, "주석이 있는 목록과 인용의 경로 유지");
+            Eq(block.Content.Styles[0].Label?.Raw, memo, "주석 레이블 원문 유지");
+            Eq(block.Content.Styles[2].Marks, Mark.Bold, "주석 다음 줄의 굵게 유지");
+        }
+
+        const string lines = "<!--첫 줄\r\n\r\n# 숨김\r\n-->";
+        var multi = new Editor(Markdown.ReadFile(lines + "\r\n다음 문단"));
+        multi.Move(1);
+        multi.Enter(lineBreak: true);
+        multi.Enter(lineBreak: true);
+        multi.Insert("본문");
+        string raw = lines + "\r\n<br><br>본문\r\n\r\n다음 문단";
+        Eq(Markdown.Write(multi.Doc), raw, "여러 줄 주석 뒤 연속 개행과 다음 문단 분리");
+        var reopened = new Editor(Markdown.ReadFile(raw));
+        Eq(reopened.Current.Text, "\uFFFC\n\n본문", "연속 개행을 한 번씩만 복원");
+        Eq(reopened.Doc.Blocks[1].Text, "다음 문단", "기존 문단 경계 유지");
+        Eq(Markdown.Write(reopened.Doc), raw, "재저장 시 주석과 개행 원문 유지");
+        reopened.Move(reopened.Current.Length);
+        reopened.Insert("!");
+        Eq(Markdown.Write(reopened.Doc), raw.Replace("본문", "본문!"), "재편집 시 개행 중복 방지");
+
+        const string kept = memo + "\n<br>__본문__  \n";
+        var later = new Editor(Markdown.Read(kept + "끝"));
+        later.Move(later.Current.Length);
+        later.Insert("!");
+        Eq(Markdown.Write(later.Doc), kept + "끝!", "뒤쪽 줄만 수정하면 주석과 첫 줄의 서식 표기 보존");
+
+        foreach (string gap in new[] { "\n", "  \n", "\n\n", "\n\n<br>", "<br>첫 줄\n", "\n<br/>" })
+        {
+            string source = memo + gap + "본문";
+            var doc = Markdown.Read(source);
+            Eq(doc.Blocks.Count, 2, "표식이 없거나 빈 줄이 있는 기존 문단 분리");
+            Eq(Markdown.Write(doc), source, "편집하지 않은 주석 뒤 원문 유지");
+        }
+        var next = new Editor(Markdown.Read(memo + "\n본문"));
+        next.Move(next.Doc.Start(1));
+        next.Enter(lineBreak: true);
+        Eq(Markdown.Write(next.Doc), memo + "\n\n<br>본문", "별도 문단 첫머리의 줄바꿈은 주석과 분리");
+
+        var inline = new Editor(Markdown.ReadFile("앞" + memo));
+        inline.Move(2);
+        inline.Enter(lineBreak: true);
+        inline.Insert("뒤");
+        Eq(Markdown.Write(inline.Doc), "앞" + memo + "  \n뒤", "문장 중간 주석 뒤에는 공백 두 칸 유지");
+    }
+
     public static void Window(DesktopApplicationLifetime lifetime)
     {
         var window = new MainWindow(new RemoteImageSource());
         var model = window.Model;
-        model.Dialogs = new TestDialogs();
+        var files = new TestDialogs();
+        model.Dialogs = files;
         window.Show();
         WaitForUi(() => !model.Busy);
         var surface = window.Surface;
@@ -175,6 +238,20 @@ static class MarkdownLabels
         dialog.KeyDown(PhysicalKey.Escape);
         WaitForUi(() => !model.Busy);
         Eq(editor.SelectedLabel?.Raw, "[문서]: /a", "취소 시 원문 유지");
+
+        files.NextOpen = new MemoryFile("메모.md", "<!-- 주석 -->");
+        model.LoadFixture();
+        WaitForUi(() => !model.Busy);
+        surface.Focus();
+        model.Editor.Move(1);
+        window.KeyDown(PhysicalKey.Enter, KeyModifiers.Shift);
+        window.KeyUp(PhysicalKey.Enter, KeyModifiers.Shift);
+        window.TextInput("본문");
+        model.Save();
+        WaitForUi(() => !model.Busy);
+        model.LoadFixture();
+        WaitForUi(() => !model.Busy);
+        Eq(model.Editor.Doc.Blocks.Single().Text, "\uFFFC\n본문", "주석 뒤 Shift+Enter로 입력한 본문 저장·재열기");
         window.Close();
     }
 }

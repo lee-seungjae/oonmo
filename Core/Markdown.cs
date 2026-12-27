@@ -490,6 +490,7 @@ public static partial class Markdown
                     continue;
                 }
                 var fence = Fence.Match(head);
+                int commentEnd = taskLine || indented ? -1 : BlockCommentEnd(i, end);
                 Block block;
                 if (!taskLine && !indented && Footnotes.Definition(head, out int prefix) is { } id)
                 {
@@ -542,14 +543,8 @@ public static partial class Markdown
                     block = new(Kind.Code, Rich.Plain(formula), "", Language: "math");
                     i = lastMath;
                 }
-                else if (!taskLine && BlockCommentEnd(i, end) is >= 0 and var close)
-                {
-                    i = close;
-                    var offsets = images.Enabled ? images.ForLines(lines, start, i) : default;
-                    block = collect ? new(Kind.Body, Rich.Plain(""), "") :
-                        ReadParagraph(Original(start, i), Kind.Body, 0, true, document, offsets, references);
-                }
-                else if (!taskLine && i + 1 < end && ReadTable(Raw, Eol, end, ref i, blocks, images.Enabled ? LineOffsets : null, collect ? null : references))
+                else if (!taskLine && commentEnd < 0 && i + 1 < end &&
+                    ReadTable(Raw, Eol, end, ref i, blocks, images.Enabled ? LineOffsets : null, collect ? null : references))
                 {
                     Finish(before, start, i, path);
                     i++;
@@ -562,6 +557,15 @@ public static partial class Markdown
                     bool closingDetails = DetailsEnd(head);
                     while (kind == Kind.Body && !closingDetails)
                     {
+                        // 독립 주석은 닫는 줄에서 끝난다. 같은 컨테이너의 바로 다음 줄에
+                        // 저장한 <br>이 있으면 그 줄부터 일반 문단의 연속 줄 규칙을 적용한다.
+                        if (i == start && commentEnd >= 0)
+                        {
+                            i = commentEnd;
+                            if (i + 1 >= end || !ContinuesComment(Raw(i), Raw(i + 1))) break;
+                            i++;
+                            continue;
+                        }
                         // 문장 중간에서도 주석 안의 빈 줄, 목록, 이미지 등은 새 블록을 열지 않는다.
                         // 같은 줄에서 닫힌 주석과 코드, 이스케이프는 인라인 스캐너가 건너뛴다.
                         if (Raw(i).Contains("<!--", StringComparison.Ordinal) &&
@@ -1250,6 +1254,28 @@ public static partial class Markdown
         return end < 0 ? text : text[..end];
     }
 
+    private static bool ContinuesComment(ReadOnlySpan<char> line, ReadOnlySpan<char> next) =>
+        line.EndsWith("-->") && next.StartsWith("<br>");
+
+    private static int LeadingComments(Block block)
+    {
+        if (block.Leaf != Kind.Body || block.Kind == Kind.Task) return 0;
+        int i = 0;
+        while (i < block.Length && block.Content.Styles[i] is
+            { Label: { IsDefinition: false, FootnoteId: null, Formula: null }, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
+            i++;
+        return i;
+    }
+
+    private static bool HasCommentBreak(Block block, int comments)
+    {
+        if (comments == 0 || comments == block.Length || block.Text[comments] != '\n') return false;
+        // 기존 파일의 주석과 같은 줄에 쓴 <br>은 HTML 블록 안에서 끝난다.
+        return block.Source == null || block.Source.Contains("-->\n<br>", StringComparison.Ordinal) ||
+            block.Source.Contains("-->\r\n<br>", StringComparison.Ordinal) ||
+            block.Source.Contains("-->\r<br>", StringComparison.Ordinal);
+    }
+
     // 여러 줄에 걸친 서식이 있어도 블록의 시작은 첫 줄에서 판정한다.
     internal static bool NeedsParagraphGap(Block left, Block right)
     {
@@ -1259,10 +1285,13 @@ public static partial class Markdown
             return left.Source == null || right.Source == null;
         // 앞 인용의 빈 줄이 이미 문단을 끝냈으면 바깥 목록을 넓힐 필요가 없다.
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
-        // 줄 첫머리에서 시작한 주석은 닫는 기호가 나온 줄에서 블록도 끝난다.
-        if (left.Leaf == Kind.Body && left.Length > 0 &&
-            left.Content.Styles[0] is { Label: { IsDefinition: false, FootnoteId: null, Formula: null }, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
-            return false;
+        // 주석 뒤에 본문이 이어지면 그 본문의 끝에서 다음 문단과 간격을 둔다.
+        // 독립 주석 바로 다음 문단이 <br>로 시작할 때도 두 문단이 합쳐지지 않게 한다.
+        int comments = LeadingComments(left);
+        if (comments > 0 && !HasCommentBreak(left, comments))
+            return comments == left.Length && right.Leaf == Kind.Body && right.Text.StartsWith('\n') &&
+                (right.Source == null || right.Source.StartsWith("<br>", StringComparison.Ordinal)) &&
+                left.Path.Length == right.Path.Length && right.Path.Shared() == left.Path.Length;
         // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.
         if (right.Leaf == Kind.Definition && right.Path.Shared() == right.Path.Length &&
             (left.Leaf == Kind.Body || left.Cell != null)) return true;
@@ -1361,6 +1390,20 @@ public static partial class Markdown
         var output = new StringBuilder();
         if (b.Leaf is >= Kind.H1 and <= Kind.H6) output.Append('#', b.Leaf - Kind.H1 + 1).Append(' ');
         int start = 0;
+        int comments = LeadingComments(b);
+        bool commentBreak = HasCommentBreak(b, comments);
+        void WriteTo(int end)
+        {
+            // GFM은 주석을 닫은 줄의 나머지도 HTML로 읽는다. 주석만 먼저 쓰고
+            // 이어지는 강제 개행은 다음 줄 맨 앞에서 WriteInline이 <br>로 쓰게 한다.
+            if (start == 0 && commentBreak)
+            {
+                for (int i = 0; i < comments; i++) output.Append(b.Content.Styles[i].Label!.Raw);
+                output.Append(nl);
+                start = comments;
+            }
+            WriteInline(output, b.Content.Slice(start, end - start), nl, b);
+        }
         foreach (var line in b.Lines)
         {
             // 보존한 줄 옆을 편집하면 줄바꿈이 양 끝에 남거나 연달아 나타날 수 있다.
@@ -1373,8 +1416,9 @@ public static partial class Markdown
                 // 수정하지 않은 줄 앞의 원래 줄 경계를 복원한다.
                 int boundary = line.Start - 1;
                 if (boundary == start || char.IsWhiteSpace(b.Text[boundary - 1])) continue;
+                if (commentBreak && boundary == comments) continue;
                 int before = output.Length;
-                WriteInline(output, b.Content.Slice(start, boundary - start), nl, b);
+                WriteTo(boundary);
                 // 앞줄의 열 수가 바뀌면서 원래의 일반 문단이 표로 읽히는 경우만 보호한다.
                 if (Underline.IsMatch(raw.TrimStart(' ', '\t')))
                 {
@@ -1389,7 +1433,7 @@ public static partial class Markdown
             output.Append(raw).Append(line.Eol);
             start = line.Start + line.Length + (line.Eol.Length > 0 ? 1 : 0);
         }
-        if (start < b.Length) WriteInline(output, b.Content.Tail(start), nl, b);
+        if (start < b.Length) WriteTo(b.Length);
         return ProtectImageBreak(b, output.ToString());
     }
 

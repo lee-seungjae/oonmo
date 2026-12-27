@@ -180,9 +180,17 @@ public static partial class Markdown
             }
             if ((source != null || depth > 0) && c is '\r' or '\n')
             {
+                int eolLength = text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
+                // 주석과 다음 줄의 <br>을 함께 보존하고, 화면의 개행은 태그에서만 만든다.
+                if (source != null && lineStart == 0 && text.StartsWith("<!--", StringComparison.Ordinal) &&
+                    ContinuesComment(text.AsSpan(0, i), text.AsSpan(i + eolLength)))
+                {
+                    lineStart = value.Length;
+                    i += eolLength;
+                    continue;
+                }
                 c = LineBreak(text, i, lineStart, value, styles);
                 lineStart = value.Length + 1;
-                int eolLength = text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
                 if (active is not { Count: > 0 }) source?.Boundary(i, value.Length, eolLength);
                 i += eolLength - 1;
                 while (i + 1 < text.Length && text[i + 1] is ' ' or '\t') i++;
