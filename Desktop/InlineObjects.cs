@@ -5,7 +5,7 @@ namespace Oonmo;
 public sealed partial class EditorSurface
 {
     // GitHub에서 보이지 않는 주석과 참조 정의를 인라인 코드와 구분한다.
-    private static readonly Color LabelFill = C("586F67"), SelectedLabelFill = C("354F47");
+    private static readonly Color LabelFill = C("DEE7E3"), SelectedLabelFill = C("A4B9B0");
 
     private sealed record ObjectRun(int Offset, FigureSlot? Slot = null, TextLayout? Caption = null);
     private sealed record PlacedObject(ObjectRun Run, Rect Bounds);

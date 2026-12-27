@@ -131,11 +131,11 @@ static class MarkdownLabels
             // 가장자리의 흰 종이를 제외하고 글자 획에서 밝은 픽셀을 찾는다.
             for (int y = 3; y < box.Height - 3; y++)
                 for (int x = 7; x < box.Width - 7; x++)
-                    if (Pixel(x, y) is { R: > 0.9f, G: > 0.9f, B: > 0.9f }) return;
+                    if (Pixel(x, y) is { R: > 0.95f, G: > 0.95f, B: > 0.95f }) return;
             throw new Exception("레이블 안에 흰 글자가 보이지 않습니다.");
         }
-        CheckLabel(1, Color.Parse("#586F67"));
-        CheckLabel(editor.Doc.Start(1), Color.Parse("#586F67"));
+        CheckLabel(1, Color.Parse("#DEE7E3"));
+        CheckLabel(editor.Doc.Start(1), Color.Parse("#DEE7E3"));
 
         void Click(int at)
         {
@@ -151,7 +151,7 @@ static class MarkdownLabels
         }
         Click(1);
         Eq(editor.SelectedLabel?.Caption, "주석", "한 번 클릭하면 주석 선택");
-        CheckLabel(1, Color.Parse("#354F47"));
+        CheckLabel(1, Color.Parse("#A4B9B0"));
         Click(1);
         var dialog = Dialog();
         Eq(dialog.Input("SourceBox").Value, "메모", "더블클릭 시 주석 내용만 편집");
