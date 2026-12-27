@@ -295,6 +295,54 @@ static class Links
         }
     }
 
+    private static void PlainUrlWhitespace()
+    {
+        const string url = "https://e.org/path";
+        foreach (var (address, tail, encoded) in new[]
+        {
+            (url, " ", "&nbsp;"), (url, "  ", " &nbsp;"), (url, "   ", "&nbsp; &nbsp;"),
+            (url, "\t", "&Tab;"), (url, ". ", ".&nbsp;"), (url, ")\t", ")&Tab;"),
+            (url + "+", " ", "&nbsp;"), (url + "?a=1&b=2#x", "\t", "&Tab;"),
+            ("http://e.org", ", ", ",&nbsp;"), ("www.e.org/path", "\t", "&Tab;")
+        })
+        {
+            const string prefix = "항목: ";
+            var typed = Type(prefix + address + tail);
+            string saved = Markdown.Write(typed.Doc);
+            Eq(saved, prefix + address + encoded, "평문 주소 뒤의 공백과 탭을 저장");
+            var reopened = new Editor(Markdown.ReadFile(saved));
+            Eq(reopened.Doc.Text, typed.Doc.Text, "재열기 후 공백과 탭 복원");
+            Eq(reopened.Current.Content.Styles.SequenceEqual(typed.Current.Content.Styles), true,
+                "재열기 후 평문 주소의 서식을 고정하지 않음 " + saved);
+            reopened.Move(prefix.Length + address.Length);
+            reopened.Insert("X");
+            Eq(Markdown.Write(reopened.Doc), prefix + address + "X" + encoded, "주소 끝에 입력한 글자도 평문으로 저장");
+        }
+
+        foreach (string prefix in new[] { "# ", "- ", "> " })
+        {
+            var e = new Editor(Markdown.ReadFile(prefix + url));
+            e.Move(e.Doc.Text.Length);
+            e.Insert(" ");
+            var block = Markdown.ReadFile(Markdown.Write(e.Doc)).Blocks[0];
+            Eq((block.Text, block.Content.Styles[0].HasLinkSyntax), (url + " ", false), "블록 안의 주소도 평문 유지");
+        }
+        var table = new Editor(Markdown.ReadFile("| 주소 |\n| --- |\n| " + url + " |"));
+        table.Move(table.Doc.Text.Length);
+        table.Insert("\t");
+        string written = Markdown.Write(table.Doc);
+        Eq(written.EndsWith("| " + url + "&Tab; |", StringComparison.Ordinal), true, "표의 주소 뒤에도 이름 있는 탭 참조 사용");
+        Eq(Markdown.ReadFile(written).Text, table.Doc.Text, "표에서 주소 뒤 탭 복원");
+
+        foreach (string link in new[] { $"<{url}>", $"[{url}]({Other})" })
+        {
+            var e = new Editor(Markdown.ReadFile(link + "&nbsp;"));
+            e.Move(url.Length);
+            e.Insert("X");
+            Eq(Markdown.Write(e.Doc), link + "X&nbsp;", "명시한 링크의 끝은 공백 앞에서 고정");
+        }
+    }
+
     private static void PlainUrlReferences()
     {
         const string url = "https://e.org/path?a=1";
@@ -329,7 +377,7 @@ static class Links
         manual.Insert("새");
         Eq(manual.CurrentLink, "http://www.e.org", "일반 링크의 표시 글자를 편집해도 원래 주소 유지");
 
-        foreach (string reference in new[] { "&copy;", "&nbsp;", "&amp;" })
+        foreach (string reference in new[] { "&copy;", "&nbsp;", "&Tab;", "&amp;" })
         {
             var typed = Type(url + reference);
             string saved = Markdown.Write(typed.Doc);
@@ -533,6 +581,7 @@ static class Links
     {
         PlainAddresses();
         PlainUrlEdits();
+        PlainUrlWhitespace();
         PlainUrlReferences();
         AutoLinkBoundaries();
         AngleLinks();
@@ -802,6 +851,22 @@ static class Links
         surface.Editor.Undo();
         Click(At(3, 0.5), ctrl);
         Eq(launched[^1], new Uri(plain), "실행 취소로 원래 주소 복원");
+
+        foreach (string tail in new[] { " ", "   ", "\t" })
+        {
+            launched.Clear();
+            open("");
+            window.TextInput(Address + tail);
+            Click(At(0, 0.5), ctrl);
+            open(Markdown.Write(surface.Editor.Doc));
+            Click(At(0, 0.5), ctrl);
+            surface.Editor.Move(Address.Length);
+            window.TextInput("X");
+            Click(At(0, 0.5), ctrl);
+            Click(At(Address.Length, 0.5), ctrl);
+            Eq(launched.SequenceEqual([new Uri(Address), new Uri(Address), new Uri(Address + "X"), new Uri(Address + "X")]),
+                true, "공백 앞 주소를 다시 열고 끝에 입력하면 클릭 범위와 목적지가 함께 바뀜");
+        }
 
         foreach (string label in new[] { "https://e.org/path?a=1", "www.e.org/path_(x)" })
         {

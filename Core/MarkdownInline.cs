@@ -172,11 +172,16 @@ public static partial class Markdown
             int limit = active is { Count: > 0 } ? active.Peek().Pair.Close : text.Length;
             if (!inAlt && parent.Link == null && PlainUrl.At(text, i, limit, source: true) is { } url)
             {
-                // 주소 뒤의 &copy;를 ©로 풀어도 클릭 범위가 늘어나지 않도록 원래 주소를 고정한다.
-                // www.는 꺾쇠 안에 스킴이 필요하므로 [www.…](<http://www.…>)로 보존한다.
                 var ink = parent;
                 if (url.TrailingReference && url.CanWrap)
-                    ink = parent with { Target = ReadLinkTarget(ProtectReferences(url.Address), angled: c == 'w', autoLink: true) };
+                {
+                    // &copy;가 ©로 풀리면 클릭 범위가 늘어나므로 원래 주소를 고정한다.
+                    // 공백과 탭은 그 자체로 주소를 끊으므로 편집할 수 있는 평문으로 둔다.
+                    var suffix = text.AsSpan(url.LiteralEnd);
+                    if (!suffix.StartsWith(SpaceEntity, StringComparison.Ordinal) &&
+                        !suffix.StartsWith(NamedTabEntity, StringComparison.Ordinal))
+                        ink = parent with { Target = ReadLinkTarget(ProtectReferences(url.Address), angled: c == 'w', autoLink: true) };
+                }
                 value.Append(text, i, url.LiteralEnd - i);
                 while (i < url.LiteralEnd) { styles.Add(i < url.End ? ink : parent); i++; }
                 continue;

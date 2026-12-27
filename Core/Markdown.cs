@@ -39,6 +39,7 @@ public static partial class Markdown
     internal static string FirstNewLine(string text, string fallback = "\n") =>
         LineEnding.Match(text) is { Success: true } match ? match.Value : fallback;
     private const string SpaceEntity = "&nbsp;";
+    private const string NamedTabEntity = "&Tab;";
     private const string EmptyChildPlaceholder = "&#160;";
     private static bool IsParagraphPlaceholder(string? text) => text.AsSpan().Trim(" \t").SequenceEqual(SpaceEntity);
 
@@ -1634,8 +1635,15 @@ public static partial class Markdown
                         }
                         output.Append(rich.Text, a + i, address.LiteralEnd - a - i);
                         i = address.LiteralEnd - a - 1;
+                        // GFM은 평문 주소에 붙은 &#9;의 &#9까지 주소로 읽는다.
+                        // 문단이나 표 셀 끝의 탭은 주소에서 분리되는 이름 있는 참조로 쓴다.
+                        if (z == rich.Length && s.AsSpan(i + 1) is ['\t'])
+                        {
+                            output.Append(NamedTabEntity);
+                            i++;
+                        }
                         // 글자로 쓴 <br>는 닫는 꺾쇠만 보호한다. 여는 쪽에 쓰면 주소에 역슬래시가 붙는다.
-                        if (i + 1 < s.Length && s[i + 1] == '<' && BreakTag.Match(s, i + 1) is { Success: true } tag)
+                        else if (i + 1 < s.Length && s[i + 1] == '<' && BreakTag.Match(s, i + 1) is { Success: true } tag)
                         {
                             output.Append(s, i + 1, tag.Length - 1).Append(@"\>");
                             i += tag.Length;
