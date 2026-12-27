@@ -7,13 +7,15 @@ public sealed partial class MainWindowViewModel
     private string? recoveryWarning;
     private string? recoveredFrom;
     private string? diskVersion;
-    private string? pendingPath;
+    private (string? Path, string? Anchor) opening;
+    private string? savingPath;
 
     internal bool UntitledAndEmpty => file == null && !Dirty && !Editor.CanUndo && !Editor.CanRedo &&
         Editor.Composition == null && Editor.Doc.Text.Length == 0;
 
     internal bool OwnsPath(string path) =>
-        LocalDocument.SamePath(path, file?.LocalPath) || LocalDocument.SamePath(path, pendingPath);
+        LocalDocument.SamePath(path, file?.LocalPath) || LocalDocument.SamePath(path, opening.Path) ||
+        LocalDocument.SamePath(path, savingPath);
 
     public string FileWarning { get; private set; } = "";
     public bool FileMissing { get; private set; }
@@ -84,7 +86,14 @@ public sealed partial class MainWindowViewModel
         await Load(target);
     });
 
-    internal void OpenFile(DocumentFile target) => Run(() => Load(target));
+    internal void OpenFile(DocumentFile target, string? anchor = null) => Run(() => Load(target, anchor));
+
+    internal void RequestHeading(string anchor)
+    {
+        // 같은 파일을 읽는 중에 다른 제목을 요청하면 마지막으로 클릭한 제목으로 이동한다.
+        if (opening.Path != null) opening.Anchor = anchor;
+        else RevealHeading(anchor);
+    }
 
     internal void SetDocument(DocumentFile? target, Document document, bool hasBom = false, string? version = null)
     {
@@ -98,11 +107,11 @@ public sealed partial class MainWindowViewModel
         if (file != null && await ConfirmDiscard()) await Load(file);
     });
 
-    private async Task Load(DocumentFile target)
+    private async Task Load(DocumentFile target, string? anchor = null)
     {
         try
         {
-            pendingPath = target.LocalPath;
+            opening = (target.LocalPath, anchor);
             string text;
             string? version = null;
             if (target.LocalPath is { } path)
@@ -121,10 +130,11 @@ public sealed partial class MainWindowViewModel
             var document = ImageStore.Bind(Markdown.ReadFile(hasBom ? text[1..] : text), target);
             // 읽기와 파싱이 끝나기 전까지 현재 문서와 복구본을 유지한다.
             SetDocument(target, document, hasBom, version);
+            if (opening.Anchor is { } heading) RevealHeading(heading);
         }
         finally
         {
-            pendingPath = null;
+            opening = default;
             if (!ReferenceEquals(target, file)) target.Dispose();
         }
     }
@@ -149,7 +159,7 @@ public sealed partial class MainWindowViewModel
             {
                 if (windows.Find(local) is { } owner && owner.Model != this)
                     throw new IOException("다른 창에서 열어 둔 파일입니다. 다른 이름으로 저장해 주세요.");
-                pendingPath = local;
+                savingPath = local;
                 // 같은 파일을 '다른 이름으로 저장'에서 다시 골라도 변경 검사를 건너뛰지 않는다.
                 version = await Task.Run(() => LocalDocument.VersionAt(local));
                 if (same && version != (recreate ? null : diskVersion))
@@ -193,7 +203,7 @@ public sealed partial class MainWindowViewModel
         }
         finally
         {
-            pendingPath = null;
+            savingPath = null;
             if (!ReferenceEquals(target, file)) target.Dispose();
         }
     });

@@ -560,10 +560,16 @@ static class Links
         Eq(Read("../자료/안내%20문서.MD")?.RelativePath, "../자료/안내 문서.MD", "경로의 공백 디코딩");
         Eq(Read("./A&amp;B%2520.md")?.RelativePath, "./A&B%20.md", "경로의 문자 참조와 퍼센트 인코딩을 한 번씩 해석");
         Eq(Read("&#35;%EC%98%88%EC%8B%9C-1")?.Anchor, "예시-1", "문자 참조로 시작하는 한글 앵커 디코딩");
+        Eq(Read("docs/guide.md#설치-방법"), new LinkAddress(RelativePath: "docs/guide.md", Anchor: "설치-방법"),
+            "다른 문서의 한글 제목");
+        Eq(Read("../A%23B%20C.MD#%EC%98%88%EC%8B%9C-1"), new LinkAddress(RelativePath: "../A#B C.MD", Anchor: "예시-1"),
+            "파일명 안의 %23을 앵커와 구별하고 경로와 제목을 각각 디코딩");
+        Eq(Read("./A%2520.md#%2523")?.Anchor, "%23", "다른 문서의 앵커도 한 번만 디코딩");
         Eq(Read("&#47;tmp/a.md"), null, "문자 참조를 풀면 절대 경로가 되는 주소 차단");
         foreach (string address in new[] { "/tmp/a.md", "C:/a.md", @"\\host\share\a.md", "//host/a.md",
             "file:///tmp/a.md", "other:a.md", "%2Ftmp/a.md", "%5C%5Chost/a.md", "C%3A/a.md", "a%00.md",
-            "a.txt", "a.md.exe", "a.md#설치", "a?b.md", "#" })
+            "a.txt", "a.md.exe", "a?b.md", "#", "a.md#", "a.md?x#설치", "a.txt#설치", "a.exe#b.md",
+            "file:///tmp/a.md#설치", "%2Ftmp/a.md#설치", "%5C%5Chost/a.md#설치", "C%3A/a.md#설치", "a%00.md#설치" })
             Eq(LinkAddress.Parse(address), null, "지원하지 않는 주소 차단 " + address);
 
         var doc = Markdown.Read("# **설치** [방법](url)\n\n## Hello,  `API_v2`! 🎉\n\n" +
@@ -1061,7 +1067,7 @@ static class Links
         Eq(launched.Single(), new Uri(Address), "중첩한 링크의 안쪽 글자만 클릭 가능");
 
         launched.Clear();
-        foreach (string address in new[] { "./안내.md", "#설치-방법" })
+        foreach (string address in new[] { "./안내.md", "#설치-방법", "docs/guide.md#설치-방법" })
         {
             open("안내");
             surface.Editor.Select(0, 2);

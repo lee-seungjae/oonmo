@@ -255,8 +255,14 @@ internal static class WindowManagement
         string folder = root.CreateSubdirectory("docs").FullName;
         string index = Path.Combine(folder, "목차.md");
         string path = Path.Combine(folder, "안내.md");
-        File.WriteAllText(index, "[안내](./안내.md) [옆](안내.md) [상위](../docs/안내.md) [없음](없는.md) [자신](목차.md)");
+        string guide = Path.Combine(folder, "설치 #1.md");
+        string gap = string.Concat(Enumerable.Repeat("\n\n본문", 32));
+        File.WriteAllText(index, "[안내](./안내.md) [옆](안내.md) [상위](../docs/안내.md) [없음](없는.md) [자신](목차.md)\n\n" +
+            "[설치](설치%20%231.md#설치-방법) [중복](../docs/설치%20%231.md#%EC%98%88%EC%8B%9C-1) " +
+            "[소스](설치%20%231.md#예시편집) [누락](설치%20%231.md#없는-제목) [오류](없는.md#제목) " +
+            "[내부](./목차.md#내-제목)" + gap + "\n\n## 내 제목" + gap);
         File.WriteAllText(path, "원본");
+        File.WriteAllText(guide, "# 사용 안내" + gap + "\n\n## 설치 방법\n\n## 예시" + gap + "\n\n## 예" + gap);
         var source = manager.New();
         var model = source.Model;
         model.Dialogs = new TestDialogs();
@@ -274,9 +280,11 @@ internal static class WindowManagement
             WaitForUi(() => !model.Busy);
         }
 
-        model.Editor.Paste("[안내](./안내.md)");
+        model.Editor.Paste("[안내](./안내.md) [설치](설치%20%231.md#설치-방법)");
         Follow("안내");
         Eq((model.Message.Contains("저장"), model.Dirty), (true, true), "기준 폴더가 없으면 저장 안내와 원고 유지");
+        Follow("설치");
+        Eq(model.Message.Contains("저장"), true, "다른 문서의 제목도 현재 문서의 기준 폴더가 필요함");
         model.OpenFile(DocumentFile.Local(index));
         WaitForUi(() => !model.Busy);
         model.Editor.Insert("수정 ");
@@ -298,6 +306,55 @@ internal static class WindowManagement
         Follow("자신");
         Eq((model.Editor.Doc, model.Dirty, launched), (before, true, 0), "원본 변경 유지와 브라우저 호출 방지");
         target.Close();
+
+        Follow("오류");
+        Eq(model.Message.Contains("파일을 찾을 수 없"), true, "다른 문서의 제목으로 이동할 때 파일이 없으면 원래 창에서 안내");
+        Follow("설치");
+        WaitForUi(() => manager.Find(guide)?.Model.Busy == false);
+        var view = manager.Find(guide)!;
+        view.Model.Dialogs = new TestDialogs();
+        var editor = view.Model.Editor;
+        int first = editor.Doc.Blocks.FindIndex(b => b.Text == "설치 방법");
+        Eq((view.Surface.GetBlockBounds(first).Top is >= 0 and < 32, editor.Caret, view.Model.Dirty),
+            (true, 0, false), "다른 문서를 읽은 뒤 제목까지 스크롤하고 캐럿 유지");
+        int second = editor.Doc.Blocks.FindIndex(b => b.Text == "예");
+        editor.Move(editor.Doc.Start(second) + 1);
+        editor.Insert("시");
+        var draft = editor.Doc;
+        view.Surface.ScrollOffset = 0;
+        Follow("중복");
+        Eq((view.Window.IsActive, editor.Doc, view.Model.Dirty, view.Surface.GetBlockBounds(second).Top is >= 0 and < 32),
+            (true, draft, true, true), "이미 열린 창의 미저장 편집에서 두 번째 제목 찾기");
+        view.Surface.ScrollOffset = 8;
+        Follow("누락");
+        Eq((view.Model.Message.Contains("제목을 찾을 수 없"), view.Surface.ScrollOffset), (true, 8f),
+            "제목이 없으면 대상 창에서 위치를 유지하고 안내");
+        Follow("중복");
+        Eq(view.Model.Message.Contains("제목을 찾을 수 없"), false, "다음 이동에 성공하면 이전 오류 안내 해제");
+
+        view.Model.SetSourceMode(true);
+        editor.Insert("편집");
+        var raw = editor.Doc;
+        int row = raw.Blocks.FindIndex(b => b.Text == "## 예시편집");
+        view.Surface.ScrollOffset = 0;
+        Follow("소스");
+        Eq((view.Model.SourceMode, editor.Doc, view.Surface.GetBlockBounds(row).Top is >= 0 and < 32),
+            (true, raw, true), "소스 모드로 편집한 제목의 원문 줄로 이동");
+        view.Model.Undo();
+        Eq(editor.Doc.Blocks[row].Text, "## 예시", "소스에서 제목 이동은 실행 취소 기록에 남지 않음");
+        view.Close();
+
+        manager.Route(DocumentFile.Local(guide), model, "없는-제목");
+        manager.Route(DocumentFile.Local(guide), model, "설치-방법");
+        WaitForUi(() => manager.Find(guide)?.Model.Busy == false);
+        var reopened = manager.Find(guide)!;
+        Eq(reopened.Surface.GetBlockBounds(first).Top is >= 0 and < 32, true, "한 파일에 연달아 요청한 마지막 제목으로 이동");
+        reopened.Close();
+
+        Follow("내부");
+        int own = before.Blocks.FindIndex(b => b.Text == "내 제목");
+        Eq((source.Surface.GetBlockBounds(own).Top is >= 0 and < 32, model.Editor.Doc, model.Dirty, launched),
+            (true, before, true, 0), "자기 파일을 가리키는 상대 경로는 현재 창에서 이동");
         source.Close();
     }
 

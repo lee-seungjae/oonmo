@@ -76,19 +76,20 @@ internal sealed class DocumentWindows(Func<RemoteImageSource> images, string? re
     }
 
     // 열기 대화상자를 띄운 창이 비어 있으면 그 창의 진행 중인 명령에서 파일을 직접 읽는다.
-    internal bool Route(DocumentFile target, MainWindowViewModel? sender = null)
+    internal bool Route(DocumentFile target, MainWindowViewModel? sender = null, string? anchor = null)
     {
         if (target.LocalPath is { } path && Find(path) is { } opened)
         {
             target.Dispose();
             Activate(opened);
+            if (anchor != null) opened.Model.RequestHeading(anchor);
             return true;
         }
         if (sender?.UntitledAndEmpty == true) return false;
         var empty = sender == null ? windows.LastOrDefault(w =>
             !w.Model.Busy && !w.Window.IsModalBlocked && w.Model.UntitledAndEmpty) : null;
         var view = empty ?? New(sender);
-        view.Model.OpenFile(target);
+        view.Model.OpenFile(target, anchor);
         Activate(view);
         return true;
     }

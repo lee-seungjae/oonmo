@@ -262,7 +262,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
             case { Mail: { } mail }:
                 if (!await LaunchUri(mail)) status = "기본 메일 앱에서 새 메일을 열 수 없습니다.";
                 break;
-            case { RelativePath: { } relative }:
+            case { RelativePath: { } relative, Anchor: var heading }:
                 if (file?.Directory is not { Length: > 0 } directory)
                 {
                     status = "상대 경로를 열려면 먼저 현재 문서를 저장하세요.";
@@ -271,17 +271,35 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
                 string path = Path.GetFullPath(relative, directory);
                 if (windows.Find(path) == null && !await Task.Run(() => File.Exists(path)))
                     status = $"연결된 파일을 찾을 수 없습니다.  {relative}";
-                else windows.Route(DocumentFile.Local(path), this);
+                else windows.Route(DocumentFile.Local(path), this, heading);
                 break;
             case { Anchor: { } anchor }:
-                if (Editor.Doc.FindHeading(anchor) is int index) HeadingRequested?.Invoke(index);
-                else status = $"해당 제목을 찾을 수 없습니다.  {address}";
+                RevealHeading(anchor);
                 break;
             default:
                 status = "웹 주소, 수신자 한 명만 지정한 mailto:, .md 상대 경로 또는 #앵커만 열 수 있습니다.";
                 break;
         }
     });
+
+    private void RevealHeading(string anchor)
+    {
+        hint = null;
+        status = "";
+        try
+        {
+            // 열린 창의 미저장 본문에서 제목을 찾고, 소스 모드라면 원문 줄로 위치만 변환한다.
+            var body = Editor.BodyDocument;
+            if (body.FindHeading(anchor) is int index)
+            {
+                if (SourceMode) index = Editor.Doc.Locate(Editor.MapPosition(body, body.Start(index))).Index;
+                HeadingRequested?.Invoke(index);
+            }
+            else status = $"해당 제목을 찾을 수 없습니다.  #{anchor}";
+        }
+        catch (InvalidDataException e) { status = e.Message; }
+        Changed(nameof(Message));
+    }
 
     internal void Edit(Action edit)
     {
