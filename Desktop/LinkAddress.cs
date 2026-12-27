@@ -3,6 +3,20 @@ namespace Oonmo;
 // 링크 편집과 마우스 안내, 실제 열기에서 같은 주소 규칙을 사용한다.
 internal readonly record struct LinkAddress(Uri? Web = null, Uri? Mail = null, string? RelativePath = null, string? Anchor = null)
 {
+    internal static int CountChangedTargets(IEnumerable<string> addresses, string? from, string? to)
+    {
+        if (from == null || to == null || !Path.IsPathFullyQualified(from) || !Path.IsPathFullyQualified(to) ||
+            LocalDocument.SamePath(from, to)) return 0;
+
+        // 새 폴더에 같은 이름의 파일이 있어도 원래 링크와 다른 문서를 열 수 있다.
+        int count = 0;
+        foreach (string address in addresses)
+            if (Parse(address) is { RelativePath: { } path } &&
+                !LocalDocument.SamePath(Path.GetFullPath(path, from), Path.GetFullPath(path, to)))
+                count++;
+        return count;
+    }
+
     internal static LinkAddress? Parse(string address)
     {
         if (PlainUrl.WebAddress(address) is { } uri) return new(Web: uri);

@@ -1,5 +1,24 @@
 namespace Oonmo;
 
+internal sealed class RelativeLinkDialog(int count) : WindowView("다른 이름으로 저장", 500, 190, 480, 190)
+{
+    protected override void Opened() => Find("CancelButton")?.Focus();
+    protected override Node Build() => new Div
+    {
+        Class = "root dialog",
+        OnKeyDownCapture = e => { if (e.PhysicalKey == PhysicalKey.Escape) { Handled(e); Window.Close(false); } },
+        Children =
+        {
+            Box("title", "다른 폴더에 저장할까요?"),
+            Label("LinkWarning", $"상대 링크 {count:N0}개가 끊기거나 다른 문서로 연결될 수 있습니다."),
+            Box("small", "링크 주소는 그대로 유지됩니다."),
+            Box("grow"),
+            Box("row", Box("grow"), ActionButton("CancelButton", "취소", () => Window.Close(false)),
+                ActionButton("SaveButton", "저장", () => Window.Close(true), css: "primary"))
+        }
+    };
+}
+
 internal sealed class DiscardDialog() : WindowView("저장하지 않은 변경 사항", 380, 144, 350, 144)
 {
     protected override void Opened() => Find("CancelButton")?.Focus();

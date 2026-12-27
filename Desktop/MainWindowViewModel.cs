@@ -21,6 +21,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly SelectionClipboard selection;
     private readonly Func<TsvTable, Task<TablePasteChoice>> chooseTablePaste;
+    private readonly Func<int, Task<bool>> confirmLinkChanges;
     private readonly DocumentWindows windows;
     private Document? saved;
     private DocumentFile? file;
@@ -29,10 +30,12 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     private bool bom;
 
     internal MainWindowViewModel(IDocumentDialogs dialogs, Func<Uri, Task<bool>> launchUri,
-        Func<TsvTable, Task<TablePasteChoice>> chooseTablePaste, RemoteImageSource remote, string? recoveryFolder, DocumentWindows windows)
+        Func<TsvTable, Task<TablePasteChoice>> chooseTablePaste, Func<int, Task<bool>> confirmLinkChanges,
+        RemoteImageSource remote, string? recoveryFolder, DocumentWindows windows)
     {
         this.windows = windows;
         this.chooseTablePaste = chooseTablePaste;
+        this.confirmLinkChanges = confirmLinkChanges;
         selection = windows.Clipboard;
         if (recoveryFolder != null) recovery = new(recoveryFolder, RecoveryWarning);
         RemoteImages = remote;

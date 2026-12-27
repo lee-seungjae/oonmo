@@ -24,7 +24,8 @@ internal sealed partial class MainWindow : WindowView
         windows ??= new DocumentWindows(RemoteImageSource.ForUser, recoveryFolder, trace);
         Model = new MainWindowViewModel(new DocumentDialogs(this),
             uri => Host.Platform.Launcher?.LaunchUriAsync(uri) ?? Task.FromResult(false),
-            table => Dialog<TablePasteChoice>(new TablePasteDialog(table)), remote, recoveryFolder, windows);
+            table => Dialog<TablePasteChoice>(new TablePasteDialog(table)),
+            count => Dialog<bool>(new RelativeLinkDialog(count)), remote, recoveryFolder, windows);
         windows.Register(this);
         Surface = new(Model);
         Window.Title = Model.WindowTitle;

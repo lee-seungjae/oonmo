@@ -285,6 +285,7 @@ static class FileSafety
             Click(win.Get("RecreateButton"));
             Wait();
             Eq(File.ReadAllText(copy), "새 파일", "삭제된 경로에 명시적으로 다시 만들기");
+            CheckRelativeLinks(win, lifetime, files, root);
             CheckImageCopies(win, files, root);
             CheckRecovery(win, lifetime, files, folder, root.FullName);
         }
@@ -296,6 +297,78 @@ static class FileSafety
             ((MainWindow)lifetime.MainWindow.Content!).Surface.Focus();
             root.Delete(true);
         }
+    }
+
+    private static void CheckRelativeLinks(MainWindow window, DesktopApplicationLifetime lifetime, Files files, DirectoryInfo root)
+    {
+        var model = window.Model;
+        void Wait() => Pump(() => !model.Busy);
+        RelativeLinkDialog? Prompt() => lifetime.Windows.Select(w => w.Content).OfType<RelativeLinkDialog>().SingleOrDefault();
+        RelativeLinkDialog SaveAs()
+        {
+            model.SaveCopy();
+            Pump(() => Prompt() != null || !model.Busy);
+            return Prompt() ?? throw new Exception("상대 링크 저장 확인 창이 열리지 않았습니다.");
+        }
+
+        string from = root.CreateSubdirectory("원본").FullName;
+        string to = root.CreateSubdirectory("사본").FullName;
+        files.Source = Path.Combine(from, "original.md");
+        files.Target = Path.Combine(to, "copy.md");
+        string assets = Path.Combine(to, "copy.assets");
+        File.WriteAllText(Path.Combine(from, "안내.md"), "원래 안내");
+        File.WriteAllText(Path.Combine(to, "안내.md"), "다른 안내");
+        File.WriteAllText(Path.Combine(from, "다른 문서.MarkDown"), "원본에만 있음");
+        const string common = "[공통](../공통.md) [제목](#제목) [웹](https://example.org/doc.md) `[예시](code.md)`";
+        const string links = "[설치 **안내** 보기](./안내.md#제목)[안내](./안내.md#제목) [참조][ref]\n\n[ref]: 다른%20문서.MarkDown";
+        const string original = "본문\n\n" + common + "\n\n" + links;
+        File.WriteAllText(files.Source, original);
+        model.LoadFixture();
+        Wait();
+        using var image = SampleImage(window.Surface, 16, 16);
+        model.Editor.InsertImages([ImageStore.Screenshot(image)]);
+        var before = model.Editor.Doc;
+        var dialog = SaveAs();
+        Eq(dialog.Get("LinkWarning").TextContent.Contains("3개"), true, "서식이 섞인 링크는 한 번만, 인접한 동명 링크와 참조 링크는 각각 집계");
+        Eq(dialog.Get("CancelButton").IsFocused, true, "저장 전 기본 선택은 취소");
+        dialog.KeyDown(PhysicalKey.Escape);
+        Wait();
+        Eq((model.Editor.Doc, model.Dirty), (before, true), "Esc로 취소하면 미저장 편집 유지");
+        Eq((model.OwnsPath(files.Source), model.OwnsPath(files.Target)), (true, false), "취소하면 원래 경로 유지");
+        SaveAs().Click("CancelButton");
+        Wait();
+        Eq((File.Exists(files.Target), Directory.Exists(assets)), (false, false), "취소하면 문서와 이미지 모두 쓰지 않음");
+
+        model.SetSourceMode(true);
+        SaveAs().Click("SaveButton");
+        Wait();
+        Eq(File.ReadAllText(files.Target).Contains(links), true, "소스 모드에서 저장을 선택하면 상대 링크 원문 유지");
+        Eq(File.ReadAllText(files.Source), original, "다른 폴더에 저장해도 원본 유지");
+        Eq(Directory.GetFiles(assets).Length, 1, "저장을 선택한 뒤에만 이미지 복사");
+        Eq((model.OwnsPath(files.Target), model.Dirty), (true, false), "저장한 사본으로 전환");
+        files.Target = Path.Combine(to, "renamed.md");
+        model.SaveCopy();
+        Wait();
+        Eq(File.Exists(files.Target), true, "같은 폴더에서 이름만 바꾸면 묻지 않음");
+
+        File.WriteAllText(files.Source, common);
+        model.LoadFixture();
+        Wait();
+        files.Target = Path.Combine(to, "common.md");
+        model.SaveCopy();
+        Wait();
+        Eq(File.ReadAllText(files.Target), common, "다른 폴더라도 링크 대상이 같으면 묻지 않음");
+
+        model.Editor.Move(model.Editor.Doc.Text.Length);
+        model.Editor.Enter();
+        model.Editor.Insert("[안내][문서]");
+        model.Editor.Enter();
+        model.Editor.Insert("[문서]: 안내.md");
+        var pending = (model.Editor.Doc, model.Editor.Caret);
+        files.Target = Path.Combine(from, "pending.md");
+        SaveAs().Click("CancelButton");
+        Wait();
+        Eq((model.Editor.Doc, model.Editor.Caret), pending, "입력 중인 참조 정의도 검사하되 취소하면 입력 상태와 커서를 유지");
     }
 
     private static void CheckImageCopies(MainWindow window, Files files, DirectoryInfo root)

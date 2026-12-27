@@ -124,16 +124,16 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     public void Select(int anchor, int caret, bool? includeTargetTable = null)
     {
         var next = Selection(Doc, anchor, caret, includeTargetTable);
-        if (Composition == null && Current is { Leaf: Kind.Definition, Source: null } &&
-            Doc.Locate(next.Caret).Index != Row)
+        if (HasPendingDefinition && Doc.Locate(next.Caret).Index != Row)
             next = RefreshReferences(next);
         Snapshot = next;
     }
 
+    private bool HasPendingDefinition => Composition == null && Current is { Leaf: Kind.Definition, Source: null };
+
     public void CommitDefinition()
     {
-        if (Composition == null && Current is { Leaf: Kind.Definition, Source: null })
-            Snapshot = RefreshReferences(Snapshot);
+        if (HasPendingDefinition) Snapshot = RefreshReferences(Snapshot);
     }
 
     // 공백도 본문 편집과 함께 실행 취소하고, 뒤쪽 선택과 각주 입력 위치를 보정한다.
@@ -1376,13 +1376,22 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
 
+    public IEnumerable<string> LinkAddresses()
+    {
+        // 저장을 취소할 수 있으므로 입력 중인 참조 정의를 화면에 확정하지 않고 반영한다.
+        var body = HasPendingDefinition ? RefreshReferences(Snapshot).Doc : BodyDocument;
+        foreach (var block in body.Blocks)
+            foreach (var link in LinksInRange(block.Content, 0, block.Length))
+                if (link.Target.DisplayAddress is { } address) yield return address;
+    }
+
     public bool CanRemoveLink
     {
         get
         {
             if (!CanEditLink) return false;
             var (from, to, target) = LinkRange();
-            return target != null || LinksInRange(from, to).Any();
+            return target != null || LinksInRange(Current.Content, from, to).Any();
         }
     }
 
@@ -1405,10 +1414,9 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     }
 
     // 선택 경계에 걸친 링크도 원래 주소를 보존할 수 있도록 전체 범위를 구한다.
-    private IEnumerable<(int Start, int End, LinkTarget Target)> LinksInRange(int from, int to)
+    private static IEnumerable<(int Start, int End, LinkTarget Target)> LinksInRange(Rich content, int from, int to)
     {
         if (from == to) yield break;
-        var content = Current.Content;
         int i = from;
         while (content.ContinuesLink(i)) i--;
         while (i < to)
@@ -1451,7 +1459,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         var block = Current;
         var content = block.Content;
-        foreach (var (start, end, link) in LinksInRange(from, to))
+        foreach (var (start, end, link) in LinksInRange(content, from, to))
         {
             if (target != null && start >= from && end <= to) continue;
             styles ??= content.Styles.ToBuilder();

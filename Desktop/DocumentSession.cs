@@ -166,6 +166,11 @@ public sealed partial class MainWindowViewModel
                     throw new FileConflictException(version);
             }
 
+            if (saveAs)
+            {
+                int changed = LinkAddress.CountChangedTargets(Editor.LinkAddresses(), file?.Directory, target.Directory);
+                if (changed > 0 && !await confirmLinkChanges(changed)) return;
+            }
             bool sourceMode = Editor.SourceMode;
             Editor.CommitDefinition();
             var original = Editor.BodyDocument;
