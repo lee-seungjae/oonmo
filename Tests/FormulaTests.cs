@@ -275,6 +275,23 @@ internal static class FormulaTests
         editor.Move(0);
         Check("선택 해제");
         save("unselected");
+
+        foreach (var (id, start, length, title) in new[] {
+            ("InlineMath", first, 1, "인라인 수식 편집"),
+            ("DisplayMath", display, editor.Doc.Blocks[1].Length, "독립 수식 편집"),
+            ("Image", editor.Doc.Start(3), 1, "이미지 편집") })
+        {
+            editor.Select(start, start + length);
+            window.Click("InsertButton");
+            var item = window.Get(id + "Item");
+            Eq((item.TextContent, item.IsDisabled), (title, false), "선택한 개체 편집 명령");
+            if (id == "Image") Eq(window.Get("ImageButton").AriaLabel, title, "이미지 바로가기도 편집으로 변경");
+            else Eq(window.Get("ImageButton").AriaLabel, "이미지로 교체", "선택한 수식은 이미지로 교체");
+            save("menu-" + id);
+            window.KeyDown(PhysicalKey.Escape);
+            window.KeyUp(PhysicalKey.Escape);
+            Eq((editor.Start, editor.End), (start, start + length), "메뉴를 닫아도 선택한 개체 유지");
+        }
     }
 
     public static void Window(DesktopApplicationLifetime lifetime)
@@ -393,6 +410,13 @@ internal static class FormulaTests
             editor = surface.Editor;
             int end = editor.Doc.Text.Length - 1;
             editor.Select(reverse ? end : 1, reverse ? 1 : end);
+            window.Click("InsertButton");
+            window.Click("DisplayMathItem");
+            dialog = Modal();
+            Eq(dialog.Input("SourceBox").Value, "x+y=1", "개행이 포함된 선택에서도 삽입 메뉴로 독립 수식 편집");
+            dialog.Close();
+            WaitForUi(() => !window.Model.Busy);
+            editor.Select(reverse ? end : 1, reverse ? 1 : end);
             window.KeyDown(PhysicalKey.NumpadEnter);
             dialog = Modal();
             Eq(dialog.Input("SourceBox").Value, "x+y=1", "양쪽 공백과 개행을 포함해도 수식만 편집");
@@ -419,15 +443,35 @@ internal static class FormulaTests
 
         Load("앞뒤");
         surface.Editor.Move(1);
-        window.Click("ParagraphButton");
-        window.Click("InlineMath");
+        window.Click("InsertButton");
+        window.Click("InlineMathItem");
         dialog = Modal();
         dialog.Fill("SourceBox", "x_1");
         dialog.Click("ApplyButton");
         WaitForUi(() => !window.Model.Busy);
-        Eq(surface.Editor.Doc.Text, "앞\uFFFC뒤", "문단 메뉴로 삽입");
+        Eq(surface.Editor.Doc.Text, "앞\uFFFC뒤", "삽입 메뉴로 문장 사이에 수식 추가");
         surface.Editor.Undo();
         Eq(surface.Editor.Doc.Text, "앞뒤", "수식 삽입 취소");
+        Load("| 항목 | 수식 |\n| --- | --- |\n| 합 | 값 |");
+        editor = surface.Editor;
+        editor.Move(editor.Doc.Start(3));
+        window.Click("InsertButton");
+        window.Click("InlineMathItem");
+        dialog = Modal();
+        dialog.Fill("SourceBox", "a+b");
+        dialog.Click("ApplyButton");
+        WaitForUi(() => !window.Model.Busy);
+        Eq((editor.Current.Kind, editor.Current.Text, Inline(editor.Doc).Single()),
+            (Kind.Cell, "\uFFFC값", "a+b"), "표 셀에서 삽입 메뉴로 인라인 수식 입력");
+        editor.Select(editor.Doc.Start(3), editor.Doc.Start(3) + 1);
+        window.Click("InsertButton");
+        window.Click("InlineMathItem");
+        dialog = Modal();
+        Eq(dialog.Input("SourceBox").Value, "a+b", "선택한 셀의 인라인 수식 원문 편집");
+        dialog.Fill("SourceBox", "a-b");
+        dialog.Click("ApplyButton");
+        WaitForUi(() => !window.Model.Busy);
+        Eq(Inline(Markdown.ReadFile(Markdown.Write(editor.Doc))).Single(), "a-b", "표의 인라인 수식 편집 후 저장과 재열기");
         Load("");
         surface.Focus();
         window.TextInput("/");

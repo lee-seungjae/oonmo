@@ -157,7 +157,8 @@ static class Formatting
         {
             key(direction, KeyModifiers.None);
             Eq(window.Get("BoldButton").HasClass("linked"), inside, "이동 방향에 무관하게 굵게 표시");
-            Eq(window.Get("LinkButton").HasClass("linked"), inside, "링크 내부에서만 버튼 강조");
+            Eq(window.Get("LinkButton").HasClass("linked"), false, "링크 편집은 서식 토글로 표시하지 않음");
+            Eq(window.Get("LinkButton").AriaLabel!.StartsWith("링크 편집"), true, "링크 양 끝과 내부에서 주소 편집 안내");
         }
         key(PhysicalKey.KeyK, ctrl);
         Eq(window.Input("LinkAddress").Value, Url, "경계에서도 기존 링크 주소 편집 가능");

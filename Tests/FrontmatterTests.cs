@@ -311,7 +311,8 @@ internal static class FrontmatterTests
 
             win.Resize(1040);
             model.Blank();
-            win.Click("FrontButton");
+            win.Click("InsertButton");
+            win.Click("FrontItem");
             Eq(Item(0).Text, "title", "도구 모음에서 Frontmatter 삽입");
             win.KeyDown(PhysicalKey.Escape);
             win.KeyDown(PhysicalKey.KeyZ, ctrl);

@@ -196,7 +196,8 @@ static class FootnoteTests
         Click(surface.GetTextBounds(1, 1).Center, ctrl);
         Click(surface.FootnoteReturnBounds(0).Center);
         Eq(editor.Caret, 1, "첫 복귀 링크는 첫 인용으로");
-        window.Click("FootnoteButton");
+        window.Click("InsertButton");
+        window.Click("FootnoteItem");
         PumpUi();
         Eq(editor.Current.Note?.Number, 1, "도구 모음으로 첫 인용 앞에 삽입");
         editor.Insert("새 각주");

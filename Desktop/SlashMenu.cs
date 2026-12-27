@@ -69,7 +69,9 @@ internal sealed partial class MainWindow
             // 기본 목록에서는 한 행으로 묶고 검색할 때는 종류를 바로 선택하게 한다.
             null when item == AlertGroup => query.Length == 0 && editor.CanSetAlert,
             null when item.Alert != null => query.Length != 0 && editor.CanSetAlert,
-            null when item.Id == "Details" => editor.CanInsertDetails,
+            // 검색 중인 캐럿은 문단 맨 앞에서 입력한 슬래시와 검색어 뒤에 있다.
+            null when item.Id == "Details" => editor.CanWrapInDetails,
+            Kind.Rule => editor.CanInsertRule,
             not null => editor.CanFormatBlock && editor.Current.Kind != item.Style,
             // 메뉴가 열리는 위치에서는 표도 삽입할 수 있다. '표'를 조합하는 중에도 항목을 유지한다.
             null => true
@@ -135,14 +137,11 @@ internal sealed partial class MainWindow
         {
             if (!input.Complete(item.Style)) return;
             if (item.Alert != null) Model.Editor.SetAlert(Model.Editor.Row, item.Alert.Kind);
-            switch (item.Id)
+            else if (item.Style == null)
             {
-                case "Table": ShowTableTools(); break;
-                case "Details": Model.Editor.InsertDetails(); break;
-                case "Image": Model.ImageCommand(); break;
-                case "DisplayMath": ShowFormula(true); break;
-                case "InlineMath": ShowFormula(false); break;
-                case "Mermaid": ShowDiagram(); break;
+                // 검색어와 한글 조합을 정리한 실제 삽입 위치에서 도구 모음과 같은 명령을 실행한다.
+                var command = Insertion(item.Id);
+                if (command.Enabled) command.Run();
             }
         });
     }

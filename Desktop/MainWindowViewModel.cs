@@ -113,6 +113,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool CanRedo => Editor.CanRedo;
     public bool CanFormatInline => Editor.CanFormatInline;
     public bool CanFormatBlock => Editor.CanFormatBlock;
+    public bool CanChangeParagraph => Editor.Current.Kind is not (Kind.Cell or Kind.Summary or Kind.Footnote or Kind.Definition)
+        && !Editor.Current.IsFigure;
     public bool CanIndent => Editor.CanIndent();
     public bool LooseList => Editor.IsLooseList;
     public bool CanToggleListSpacing => Editor.CanToggleListSpacing;
@@ -121,7 +123,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         : "목록 간격 넓게";
     public bool CanOutdent => Editor.CanIndent(outdent: true);
     public bool CanEditLink => Editor.CanEditLink;
-    public bool Linked => (Editor.HasSelection ? Editor.CurrentLink : Editor.Style.Link) != null;
+    public string? LinkAction => Editor.CurrentLink != null ? "링크 편집" :
+        Editor.HasSelection && CanEditLink ? "링크 적용" : null;
     public bool Bold => Editor.Style.Has(Mark.Bold);
     public bool Italic => Editor.Style.Has(Mark.Italic);
     public bool Underline => Editor.Style.Has(Mark.Underline);
@@ -131,15 +134,12 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool InTable => Editor.Current.Cell != null;
     public bool InSummary => Editor.Current.Kind == Kind.Summary;
     public bool CanUseTable => InTable || Editor.CanInsertTable;
-    public string TableActionLabel => InTable ? "표 편집" : "표 삽입";
     public bool Bullet => Editor.Current.Marker?.Style == Kind.Bullet;
     public bool Number => Editor.Current.Marker?.Style == Kind.Number;
     public bool TaskList => Editor.Current.Marker?.Style == Kind.Task;
     public bool Quote => Editor.Current.Quoted;
     public string ParagraphStyle => Editor.Current.IsMath ? "독립 수식" : Editor.Current.IsMermaid ? "Mermaid" :
         Editor.Current is { Kind: Kind.Quote, Alert: not null } ? "알림" : Title(Editor.Current.Kind);
-    public string DiagramAction => Editor.Current.IsMermaid ? "Mermaid 편집" : "Mermaid 삽입";
-    public string ImageAction => Editor.SelectedImage != null ? "이미지 편집" : "이미지 삽입";
     internal event Action? ImageRequested;
 
     public void ImageCommand()

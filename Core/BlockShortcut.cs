@@ -2,6 +2,15 @@ namespace Oonmo;
 
 public sealed partial class Editor
 {
+    public bool CanInsertRule => !HasSelection && CanFormatBlock &&
+        Current.Leaf is Kind.Body or >= Kind.H1 and <= Kind.H6;
+
+    public void InsertRule()
+    {
+        if (!CanInsertRule || Composition != null) return;
+        Paste(new Document([new Block(Kind.Rule, Rich.Plain(""), "")], Doc.NewLine));
+    }
+
     // 직접 입력한 슬래시 앞에서만 시작한다. 파일 열기나 붙여넣기로 메뉴가 열리지 않는다.
     public BlockShortcut? BeginBlockShortcut()
     {
@@ -50,7 +59,7 @@ public sealed partial class Editor
             editor.EndTyping();
             editor.Snapshot = before;
             if (kind == Kind.Rule)
-                editor.Paste(new Document([new Block(Kind.Rule, Rich.Plain(""), "")], editor.Doc.NewLine));
+                editor.InsertRule();
             else if (kind is { } style)
                 editor.SetKind(style);
             return true;

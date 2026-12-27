@@ -139,16 +139,23 @@ internal abstract class WindowView : Component
         }
         .toolbar { height:50px;justify-content:center;gap:0;background:#f9fbfa;border-bottom:1px solid #e1e7e5; }
         .tool { background:transparent;padding:0;flex:0 1 38px;min-width:24px;height:33px; }
+        .tool.paragraph { flex-basis:104px;min-width:76px;gap:4px;font-size:13px; }
+        .tool.insert { flex-basis:72px;min-width:56px;gap:4px;font-size:13px; }
         .tool:hover { background:#e4efea; }
         .toolbar-tooltip { position:absolute;left:0;top:0;z-index:5;pointer-events:none;white-space:pre-wrap;
             background:#202d31;color:white;font-size:13px;padding:5px 11px;border-radius:6px; }
         .separator { margin:0 6px;height:18px;width:1px;background:#d9e3df; }
+        .menu-rule { flex:0 0 1px;margin:5px 8px;background:#e1e7e5; }
         .bottom { height:35px;padding:0 23px;border-top:1px solid #e1e7e5; }
         .popup { position:absolute;display:flex;flex-direction:column;background:white;border:1px solid #d5dfdb;
             box-shadow:0 5px 20px #173e3424;border-radius:9px;padding:12px;gap:6px;z-index:4; }
         .menu button { justify-content:flex-start; }
         .slash-menu { padding:6px;gap:0;overflow-y:auto; }
         .slash-item { flex:0 0 32px;flex-direction:row;gap:10px;padding:0 12px 0 8px;background:transparent; }
+        @media (max-height:474px) {
+            .toolbar-menu .slash-item { flex-basis:24px; }
+            .toolbar-menu .menu-rule { margin:3px 8px; }
+        }
         .slash-item:hover { background:#eaf4f0; }
         .slash-icon { width:23px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:bold; }
         .warning { background:#fff1cf;padding:6px 16px; }

@@ -39,7 +39,7 @@ internal static class ToolbarTooltips
             window.MouseMove(window.Surface.Bounds.Center);
             Hidden("버튼을 벗어나면 툴팁 숨김");
 
-            foreach (string id in new[] { "UndoButton", "QuoteButton", "SaveButton", "SearchButton", "SourceMode" })
+            foreach (string id in new[] { "UndoButton", "InsertButton", "SaveButton", "SearchButton", "SourceMode" })
             {
                 Move(id);
                 Advance(300);

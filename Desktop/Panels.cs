@@ -10,10 +10,9 @@ internal sealed partial class MainWindow
 
     private void ShowAlertMenu(int index, Rect anchor)
     {
-        if (Model.Editor.Doc.Blocks[index].Alert is not { } kind) return;
         alertIndex = index;
         alertAnchor = anchor;
-        OpenPanel("AlertMenu", "Alert" + kind);
+        OpenPanel("AlertMenu", "Alert" + (Model.Editor.Doc.Blocks[index].Alert ?? AlertKind.Note));
     }
 
     private void AlertMenu(Div box)
@@ -38,7 +37,100 @@ internal sealed partial class MainWindow
                 OnClick = _ => Choose(style.Kind)
             });
         }
-        box.Children.Add(ActionButton("AlertQuote", "일반 인용문으로 변경", () => Choose(null)));
+        if (current != null) box.Children.Add(ActionButton("AlertQuote", "일반 인용문으로 변경", () => Choose(null)));
+    }
+
+    private static readonly string[] InsertIds =
+    [
+        "Link", "Image", "Table", "Footnote", "InlineMath", "DisplayMath", "Mermaid", "Rule", "Details", "Front"
+    ];
+
+    private void ShowInsertMenu() => Model.Edit(() =>
+        OpenPanel("Insert", InsertIds.First(id => Insertion(id).Enabled) + "Item"));
+
+    // 바로 가기 버튼과 삽입 메뉴는 같은 편집 상태에서 이름과 실행 가능 여부를 계산한다.
+    private readonly record struct InsertCommand(string Name, Action Run, bool Enabled = true,
+        string? Caption = null, string? Shortcut = null)
+    {
+        public string Hint => (Caption ?? Name + " 삽입") + (Shortcut == null ? "" : "   " + Shortcut);
+    }
+
+    private InsertCommand Insertion(string id)
+    {
+        var editor = Model.Editor;
+        bool selected = editor.HasSelection;
+        return id switch
+        {
+            "Link" => new("링크", Model.EditLink, Model.CanEditLink, Model.LinkAction,
+                OperatingSystem.IsMacOS() ? "⌘+K" : "Ctrl+K"),
+            "Image" => new("이미지", Model.ImageCommand, !Model.InSummary, ImageCaption()),
+            "Table" => new("표", ShowTableTools, Model.CanUseTable,
+                Model.InTable ? "표 편집" : selected && Model.CanUseTable ? "표로 교체" : null),
+            "Footnote" => new("각주", () => Model.Edit(editor.InsertFootnote), editor.CanInsertFootnote),
+            "InlineMath" => editor.SelectedLabel?.Formula != null
+                ? new("인라인 수식", () => ShowFormula(false), Caption: "인라인 수식 편집")
+                : new("인라인 수식", () => ShowFormula(false), editor.CanInsertMath),
+            "DisplayMath" => FigureCommand(true),
+            "Mermaid" => FigureCommand(false),
+            "Rule" => new("구분선", () => Model.Edit(editor.InsertRule), editor.CanInsertRule),
+            "Details" => new("접기 블록", () => Model.Edit(editor.InsertDetails), editor.CanInsertDetails),
+            "Front" => new("Frontmatter", ShowProperties, Caption: Metadata == null ? null : "Frontmatter 편집"),
+            _ => throw new ArgumentOutOfRangeException(nameof(id))
+        };
+
+        string? ImageCaption()
+        {
+            if (editor.SelectedImage != null) return "이미지 편집";
+            // 일반 코드 블록에서는 선택한 코드를 남기고 블록 뒤에 이미지를 넣는다.
+            if (!selected || editor.Doc.Blocks[editor.Doc.Locate(editor.Start).Index] is { Kind: Kind.Code, IsFigure: false })
+                return null;
+            return "이미지로 교체";
+        }
+    }
+
+    private InsertCommand FigureCommand(bool math)
+    {
+        var editor = Model.Editor;
+        // Enter와 마찬가지로 개체 하나에 딸려 온 공백과 개행은 편집 대상에서 뺀다.
+        var range = editor.SelectedFigure;
+        var block = range is { } r ? editor.Doc.Blocks[editor.Doc.Locate(r.Start).Index] : editor.Current;
+        bool edit = (!editor.HasSelection || range != null) && (math ? block.IsMath : block.IsMermaid);
+        bool insert = !editor.HasSelection && block.Kind is not (Kind.Cell or Kind.Summary or Kind.Footnote);
+        void Run()
+        {
+            if (range is { } selection) editor.Select(selection.Start, selection.End);
+            if (math) ShowFormula(true);
+            else ShowDiagram();
+        }
+        string name = math ? "독립 수식" : "Mermaid 다이어그램";
+        return new(name, Run, edit || insert, edit ? name + " 편집" : null);
+    }
+
+    private void InsertMenu(Div box)
+    {
+        box.AriaLabel = "삽입";
+        foreach (var id in InsertIds)
+        {
+            if (id is "InlineMath" or "Rule" or "Front") box.Children.Add(Box("menu-rule"));
+            var command = Insertion(id);
+            string key = id + "Item";
+            var button = new Button
+            {
+                Id = key, Ref = RefFor(key), Class = "slash-item", AriaLabel = command.Hint,
+                Disabled = !command.Enabled, OnClick = _ =>
+                {
+                    if (!command.Enabled) return;
+                    Dismiss();
+                    command.Run();
+                },
+                Children = { Box("slash-icon", new AwAUI.UI.Svg(Icons[id + "Button"]) { Width = 19, Height = 19 }),
+                    Box("grow", command.Caption ?? command.Name) }
+            };
+            if (command.Shortcut != null) button.Children.Add(Box("small", command.Shortcut));
+            if (id == "Details" && Model.Editor.CanWrapInDetails && !Model.Editor.HasSelection && !command.Enabled)
+                button.Children.Add(Box("small", "문단 맨 앞에서"));
+            box.Children.Add(button);
+        }
     }
 
     private void OpenPanel(string name, string first)
@@ -63,6 +155,7 @@ internal sealed partial class MainWindow
             "PropertyMenu" => propertyAnchor,
             "AlertMenu" => alertAnchor,
             "Styles" => Find("ParagraphButton")!.GetBoundingClientRect(),
+            "Insert" => Find("InsertButton")!.GetBoundingClientRect(),
             "Table" => Find("TableButton")!.GetBoundingClientRect(),
             _ => Surface.GetCaretRect().Offset(Surface.Bounds.X, Surface.Bounds.Y)
         };
@@ -70,16 +163,22 @@ internal sealed partial class MainWindow
         {
             "PropertyMenu" => (205, 292),
             "AlertMenu" => (198, 206),
-            "Link" => (356, 270), "Table" => (336, 304), _ => (184, 436)
+            "Insert" => (232, 0),
+            "Link" => (356, 270), "Table" => (336, 304), _ => (184, 0)
         };
         var size = Root!.ViewportSize;
-        float x = Math.Clamp(anchor.X, 8, Math.Max(8, size.Width - w - 8));
+        float x = Math.Clamp(panel == "Insert" ? anchor.Right - w : anchor.X, 8, Math.Max(8, size.Width - w - 8));
         float y = Math.Clamp(anchor.Bottom + 4, 6, Math.Max(6, size.Height - h - 6));
         box.Style = FormattableString.Invariant($"width:{w}px;left:{x}px;top:{y}px;");
+        if (panel is "Insert" or "Styles")
+        {
+            box.Class = "popup menu slash-menu toolbar-menu";
+            box.Style += FormattableString.Invariant($"max-height:{size.Height - y - 8}px;");
+        }
         switch (panel)
         {
             case "Link":
-                box.Children.Add(Box("title", Model.Editor.CurrentLink == null ? "링크 삽입" : "링크 편집"));
+                box.Children.Add(Box("title", Model.LinkAction ?? "링크 삽입"));
                 if (insertLink)
                 {
                     box.Children.Add(Box("small", "표시할 텍스트"));
@@ -102,25 +201,20 @@ internal sealed partial class MainWindow
                     () => Model.LoadRemoteImages = !Model.LoadRemoteImages, picked: Model.LoadRemoteImages));
                 box.Children.Add(Box("small", "켠 뒤에는 모든 문서에서 외부 이미지를 불러옵니다. 이미지 서버에 내 IP 주소와 요청 시각이 기록될 수 있습니다."));
                 break;
+            case "Insert": InsertMenu(box); break;
             case "Styles":
-                box.Class = "popup menu";
-                box.Style = FormattableString.Invariant($"width:{w}px;left:{x}px;top:{y}px;gap:3px;max-height:95%;overflow-y:auto;");
+                box.AriaLabel = "문단 스타일";
                 bool canFormatBlock = Model.CanFormatBlock;
                 foreach (var kind in new[] { Kind.Body, Kind.H1, Kind.H2, Kind.H3, Kind.H4, Kind.H5, Kind.H6, Kind.Code })
                 {
                     string title = kind switch { Kind.Body => "본문", Kind.Code => "코드 블록", _ => $"제목 {kind - Kind.H1 + 1}" };
+                    if (kind == Kind.Code) box.Children.Add(Box("menu-rule"));
                     box.Children.Add(ActionButton(kind.ToString(), title, () => { Dismiss(); Model.SetStyle(kind); },
-                        enabled: kind == Kind.Body || canFormatBlock, picked: Model.Editor.Current.Kind == kind));
+                        enabled: kind == Kind.Body || canFormatBlock && (kind != Kind.Code || !Model.Editor.Current.Content.HasObjects),
+                        css: "slash-item", picked: Model.Editor.Current.Kind == kind));
                 }
-                bool inline = Model.Editor.SelectedLabel?.Formula != null;
-                bool display = Model.Editor.Current.IsMath;
-                box.Children.Add(ActionButton("InlineMath", inline ? "인라인 수식 편집" : "인라인 수식 삽입",
-                    () => { Dismiss(); ShowFormula(false); }, enabled: inline || Model.Editor.CanInsertMath));
-                box.Children.Add(ActionButton("DisplayMath", display ? "독립 수식 편집" : "독립 수식 삽입",
-                    () => { Dismiss(); ShowFormula(true); }, enabled: display ||
-                        !Model.InTable && !Model.InSummary && Model.Editor.Current.Note == null && !Model.Editor.HasSelection));
-                box.Children.Add(ActionButton("Mermaid", Model.DiagramAction, () => { Dismiss(); ShowDiagram(); },
-                    enabled: Model.Editor.Current.Note == null));
+                box.Children.Add(ActionButton("Alerts", "알림 ›", () => ShowAlertMenu(Model.Editor.Row, anchor),
+                    Model.Editor.CanSetAlert, "slash-item", Model.Editor.Current.Alert != null));
                 break;
             case "Table": TableTools(box); break;
             case "PropertyMenu": PropertyMenu(box); break;
@@ -191,7 +285,7 @@ internal sealed partial class MainWindow
         }
         if (Model.Editor.Current.Cell is not { } cell)
         {
-            box.Children.Add(Label("SizeLabel", $"표 삽입     {rows}행 × {columns}열"));
+            box.Children.Add(Label("SizeLabel", $"{Insertion("Table").Hint}     {rows}행 × {columns}열"));
             for (int r = 0; r < 6; r++)
             {
                 var strip = Box("row");

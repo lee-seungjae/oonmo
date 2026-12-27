@@ -2,11 +2,12 @@ namespace Oonmo;
 
 public sealed partial class Editor
 {
-    public bool CanInsertDetails => !SourceMode && Current is { Leaf: Kind.Body, Kind: not Kind.Task };
+    public bool CanWrapInDetails => !SourceMode && Current is { Leaf: Kind.Body, Kind: not Kind.Task };
+    public bool CanInsertDetails => CanWrapInDetails && !HasSelection && Caret == Doc.Start(Row);
 
     public void InsertDetails()
     {
-        if (!CanInsertDetails || Composition != null || HasSelection || Caret != Doc.Start(Row)) return;
+        if (!CanInsertDetails || Composition != null) return;
         var body = Current;
         var heading = new Block(Kind.Summary, Rich.Plain(""), body.Length == 0 ? body.Eol : ParagraphGap)
         {

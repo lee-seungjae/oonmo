@@ -273,6 +273,14 @@ internal static class Diagrams
         Eq(editor.Current.Text, Source, "cancel leaves original");
         Eq(editor.CanRedo, true, "cancel preserves redo");
         editor.Select(start, editor.Doc.Start(2));
+        window.Click("InsertButton");
+        Eq(window.Get("MermaidItem").TextContent, "Mermaid 다이어그램 편집", "뒤 개행을 포함해도 도표 편집 안내");
+        window.Click("MermaidItem");
+        modal = lifetime.Windows.Select(w => w.Content).OfType<DiagramDialog>().Single();
+        Eq(modal.Input("SourceBox").Value?.ReplaceLineEndings("\n"), Source, "삽입 메뉴에서 선택한 도표 편집");
+        modal.Close();
+        WaitForUi(() => !window.Model.Busy);
+        editor.Select(start, editor.Doc.Start(2));
         window.KeyDown(PhysicalKey.Enter);
         modal = lifetime.Windows.Select(w => w.Content).OfType<DiagramDialog>().Single();
         Eq(modal.Input("SourceBox").Value?.ReplaceLineEndings("\n"), Source, "뒤 개행을 함께 선택해도 도표만 편집");

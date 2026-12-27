@@ -111,12 +111,14 @@ internal sealed partial class MainWindow
                 run();
             }
         };
-        if (id == "ParagraphButton")
+        if (id is "ParagraphButton" or "InsertButton")
         {
-            button.Style = "flex-basis:104px;gap:4px;font-size:13px;";
-            button.Children.Add(Label("ParagraphLabel", Model.ParagraphStyle, "ellipsis"));
+            bool paragraph = id == "ParagraphButton";
+            button.Class += paragraph ? " paragraph" : " insert";
+            button.Children.Add(paragraph ? Label("ParagraphLabel", Model.ParagraphStyle, "ellipsis") : Box("", "삽입"));
+            button.Children.Add(new AwAUI.UI.Svg(Icons["ParagraphButton"]) { Width = 18, Height = 18, Style = "pointer-events:none;" });
         }
-        button.Children.Add(new AwAUI.UI.Svg(Icons[id]) { Width = 22, Height = 22, Style = "pointer-events:none;" });
+        else button.Children.Add(new AwAUI.UI.Svg(Icons[id]) { Width = 22, Height = 22, Style = "pointer-events:none;" });
         if (id == "SaveButton")
         {
             button.Class = "primary save";
@@ -139,11 +141,24 @@ internal sealed partial class MainWindow
         return WithTooltip(button, OperatingSystem.IsMacOS() ? "본문 · 소스 전환   ⌘+/" : "본문 · 소스 전환   Ctrl+/");
     }
 
+    private Button InsertTool(string id)
+    {
+        var command = Insertion(id);
+        return Tool(id + "Button", command.Hint, command.Run, command.Enabled);
+    }
+
     private Node Toolbar() => Box("row toolbar",
         Tool("UndoButton", "실행 취소   Ctrl+Z", Model.Undo, Model.CanUndo),
         Tool("RedoButton", "다시 실행   Ctrl+Shift+Z", Model.Redo, Model.CanRedo),
         Box("separator"),
-        Tool("ParagraphButton", "문단 스타일", () => OpenPanel("Styles", "Body"), !Model.InTable && !Model.InSummary),
+        Tool("ParagraphButton", "문단 스타일", () => OpenPanel("Styles", "Body"), Model.CanChangeParagraph),
+        Tool("BulletButton", "글머리 목록", () => Model.ToggleBlock(Kind.Bullet), Model.CanChangeParagraph, Model.Bullet),
+        Tool("NumberButton", "번호 목록", () => Model.ToggleBlock(Kind.Number), Model.CanChangeParagraph, Model.Number),
+        Tool("TaskButton", "체크리스트", () => Model.ToggleBlock(Kind.Task), Model.CanChangeParagraph, Model.TaskList),
+        Tool("OutdentButton", "목록 내어쓰기   Shift+Tab", Model.Outdent, Model.CanOutdent),
+        Tool("IndentButton", "목록 들여쓰기   Tab", Model.Indent, Model.CanIndent),
+        Tool("ListSpacingButton", Model.ListSpacingHint, Model.ToggleListSpacing, Model.CanToggleListSpacing, Model.LooseList),
+        Tool("QuoteButton", "인용문", () => Model.ToggleBlock(Kind.Quote), Model.CanFormatBlock, Model.Quote),
         Box("separator"),
         Tool("BoldButton", "굵게   Ctrl+B", () => Model.Toggle(Mark.Bold), Model.CanFormatInline, Model.Bold),
         Tool("ItalicButton", "기울임   Ctrl+I", () => Model.Toggle(Mark.Italic), Model.CanFormatInline, Model.Italic),
@@ -151,19 +166,9 @@ internal sealed partial class MainWindow
         Tool("StrikeButton", "취소선   Ctrl+Shift+X", () => Model.Toggle(Mark.Strike), Model.CanFormatInline, Model.Strike),
         Tool("HighlightButton", "하이라이트   Ctrl+Shift+H", () => Model.Toggle(Mark.Highlight), Model.CanFormatInline, Model.Highlight),
         Tool("CodeButton", "인라인 코드   Ctrl+E", () => Model.Toggle(Mark.Code), Model.CanFormatInline, Model.InlineCode),
-        Tool("LinkButton", "링크 삽입 또는 편집   Ctrl+K", Model.EditLink, Model.CanEditLink, Model.Linked),
-        Tool("FootnoteButton", "각주 삽입", () => Model.Edit(Model.Editor.InsertFootnote), Model.Editor.CanInsertFootnote),
-        Tool("ImageButton", Model.ImageAction, Model.ImageCommand, !Model.InSummary),
-        Tool("TableButton", Model.TableActionLabel, ShowTableTools, Model.CanUseTable, Model.InTable),
-        Tool("FrontButton", Metadata == null ? "Frontmatter 삽입" : "Frontmatter 편집", ShowProperties, active: property != null),
         Box("separator"),
-        Tool("BulletButton", "글머리 목록", () => Model.ToggleBlock(Kind.Bullet), !Model.InTable && !Model.InSummary, Model.Bullet),
-        Tool("NumberButton", "번호 목록", () => Model.ToggleBlock(Kind.Number), !Model.InTable && !Model.InSummary, Model.Number),
-        Tool("TaskButton", "체크리스트", () => Model.ToggleBlock(Kind.Task), !Model.InTable && !Model.InSummary, Model.TaskList),
-        Tool("OutdentButton", "목록 내어쓰기   Shift+Tab", Model.Outdent, Model.CanOutdent),
-        Tool("IndentButton", "목록 들여쓰기   Tab", Model.Indent, Model.CanIndent),
-        Tool("ListSpacingButton", Model.ListSpacingHint, Model.ToggleListSpacing, Model.CanToggleListSpacing, Model.LooseList),
-        Tool("QuoteButton", "인용문", () => Model.ToggleBlock(Kind.Quote), Model.CanFormatBlock, Model.Quote));
+        InsertTool("Link"), InsertTool("Image"), InsertTool("Table"),
+        Tool("InsertButton", "삽입", ShowInsertMenu));
 
     private Node Footer() => Box("row bottom small",
         Label("StatusLabel", Model.Message, "grow ellipsis"),

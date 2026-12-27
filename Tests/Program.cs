@@ -123,6 +123,7 @@ RunDesktop((lifetime, window) =>
     Tables.Window(lifetime);
     SlashMenuTests.Window();
     Alerts.Window();
+    ToolbarCommands.Window();
     // 키보드 입력 전에 포인터 이벤트를 받는 컨트롤을 확인한다. 화면 배율을 바꾼 뒤에도 반복한다.
     Point InEditor(Point local) => ToWindow(workspace, local);
     bool Targets(Element control, Point point) => window.Host.Root.Input.HitTester!.HitTest(point) is Element hit &&
@@ -236,7 +237,7 @@ RunDesktop((lifetime, window) =>
     window.Resize((float)window.Window.Options.MinWidth!.Value);
     using (var narrow = window.Capture())
     {
-        Eq(Targets(window.Get("QuoteButton"), Center(window.Get("QuoteButton"))), true, "last tool stays reachable");
+        Eq(Targets(window.Get("InsertButton"), Center(window.Get("InsertButton"))), true, "마지막 삽입 메뉴까지 클릭 가능");
         Eq(Targets(window.Get("SaveButton"), Center(window.Get("SaveButton"))), true, "save fits at minimum width");
         Eq(workspace.Bounds.Width, (float)window.Window.Options.MinWidth!.Value, "editor rewraps to fit the window");
     }
@@ -699,8 +700,8 @@ RunDesktop((lifetime, window) =>
     Eq(spacingTip.TextContent.Contains("문단") && spacingTip.TextContent == SpacingButton().AriaLabel,
         true, "필수 간격의 이유를 비활성화된 버튼에서 안내");
     var spacingBounds = spacingTip.GetBoundingClientRect();
-    Eq(spacingBounds.Left >= 7 && Math.Abs(SpacingButton().GetBoundingClientRect().Left - spacingBounds.Right - 6) <= 1,
-        true, "좁은 창에서 긴 목록 간격 설명을 버튼 왼쪽 아래에 배치");
+    Eq(spacingBounds.Right <= 633 && Math.Abs(spacingBounds.Left - SpacingButton().GetBoundingClientRect().Right - 6) <= 1,
+        true, "좁은 창에서 긴 목록 간격 설명을 공간이 넓은 버튼 오른쪽에 배치");
     ClickAt(Center(SpacingButton()));
     Eq((window.Visible("ToolbarTooltip"), SpacingButton().IsDisabled), (false, true), "비활성 버튼 클릭 시 안내만 닫힘");
     window.Resize(spacingWidth);
