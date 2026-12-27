@@ -264,7 +264,7 @@ internal sealed partial class MainWindow
                 box.Children.Add(Edit("LinkAddress", address, "https://example.com, 안내.md#설치, #설치", s => address = s));
                 if (linkError) box.Children.Add(Label("LinkError", "웹 주소, mailto:, .md·.markdown 상대 경로 또는 #앵커를 입력하세요.", "error"));
                 var actions = Box("row");
-                if (Model.Editor.CurrentLink != null)
+                if (Model.Editor.CanRemoveLink)
                     actions.Children.Add(ActionButton("RemoveLinkButton", "링크 해제", () => { Model.SetLink(null); Dismiss(); }));
                 actions.Children.Add(Box("grow"));
                 actions.Children.Add(ActionButton("CancelLinkButton", "취소", Dismiss));

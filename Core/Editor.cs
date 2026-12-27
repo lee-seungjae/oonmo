@@ -1325,6 +1325,16 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
 
+    public bool CanRemoveLink
+    {
+        get
+        {
+            if (!CanEditLink) return false;
+            var (from, to, target) = LinkRange();
+            return target != null || LinksInRange(from, to).Any();
+        }
+    }
+
     // 한 링크 안에서는 글자별 서식이 달라도 함께 편집한다.
     private (int From, int To, LinkTarget? Target) LinkRange()
     {
@@ -1340,11 +1350,31 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         return (from, to, target);
     }
 
+    // 선택 경계에 걸친 링크도 원래 주소를 보존할 수 있도록 전체 범위를 구한다.
+    private IEnumerable<(int Start, int End, LinkTarget Target)> LinksInRange(int from, int to)
+    {
+        if (from == to) yield break;
+        var content = Current.Content;
+        int i = from;
+        while (content.ContinuesLink(i)) i--;
+        while (i < to)
+        {
+            int start = i;
+            if (content.Styles[i++].Target is not { } target) continue;
+            while (i < content.Length && content.Styles[i].SharesTarget(target)) i++;
+            if (target.Address is not { } address) continue;
+            // 꺾쇠 자동 링크를 일부만 해제해도 남은 글자가 새 주소로 해석되지 않게 한다.
+            if (target.AutoLink && (start < from || i > to)) target = new LinkTarget(address);
+            yield return (start, i, target);
+        }
+    }
+
     public void SetLink(string? url, string? label = null)
     {
         if (!CanEditLink || Composition != null) return;
         var (from, to, previous) = LinkRange();
-        if (previous?.Address == url || url != null && (string.IsNullOrWhiteSpace(url) || url.IndexOfAny(['\r', '\n']) >= 0)) return;
+        if (url == null && from == to) return;
+        if (url != null && (previous?.Address == url || string.IsNullOrWhiteSpace(url) || url.IndexOfAny(['\r', '\n']) >= 0)) return;
         var target = url == null ? null : new LinkTarget(url, previous?.Title, previous?.Angled ?? false);
         var block = Current;
         var content = block.Content;
@@ -1358,8 +1388,22 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
 
-        var styles = content.Styles.ToBuilder();
-        for (int i = from; i < to; i++) styles[i] = styles[i] with { Target = target };
+        ImmutableArray<Ink>.Builder? styles = null;
+        if (target == null)
+        {
+            foreach (var (start, end, link) in LinksInRange(from, to))
+            {
+                styles ??= content.Styles.ToBuilder();
+                for (int i = start; i < end; i++)
+                    styles[i] = styles[i] with { Target = i >= from && i < to ? null : link };
+            }
+            if (styles == null) return;
+        }
+        else
+        {
+            styles = content.Styles.ToBuilder();
+            for (int i = from; i < to; i++) styles[i] = styles[i] with { Target = target };
+        }
         var edited = block.Edit(content with { Styles = styles.ToImmutable() });
         Apply(Snapshot with { Doc = Doc.Change(Row, 1, edited) });
     }

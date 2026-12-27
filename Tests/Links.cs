@@ -686,6 +686,8 @@ static class Links
         editor.Undo();
         editor.Select(0, 3);
         Eq(editor.CurrentLink, null, "두 링크에 걸친 선택은 단일 링크가 아님");
+        editor.SetLink(null);
+        Eq(Markdown.Write(editor.Doc), "하나둘", "주소가 같은 별개 링크도 함께 해제");
 
         foreach (string first in new[] { "하나", "**하나**", "**하**나", "![그림](a.png)", "![그림](a.png)하나" })
         {
@@ -754,6 +756,56 @@ static class Links
         Eq(doc.FindHeading("없는-제목"), null, "없는 제목은 일치하지 않음");
     }
 
+    private static void RemoveMixedLinks()
+    {
+        const string raw = "[가나](a.md '첫째')와 [다라](b.md '둘째')";
+        var editor = new Editor(Markdown.ReadFile(raw));
+        editor.Select(5, 1);
+        Eq((editor.CurrentLink, editor.CanRemoveLink), (null, true), "두 링크의 일부와 평문을 함께 선택");
+        editor.SetLink(null);
+        string saved = Markdown.Write(editor.Doc);
+        Eq(saved, "[가](a.md '첫째')나와 다[라](b.md '둘째')", "선택 밖의 링크와 제목 보존");
+        Eq((editor.SelectedText, editor.CanRemoveLink), ("나와 다", false), "해제 후 선택 유지");
+        Eq(Markdown.ReadFile(saved).Blocks[0].Content.Styles.Select(s => s.Link)
+            .SequenceEqual(["a.md", null, null, null, null, "b.md"]), true, "재열기 후 선택한 범위만 해제");
+        editor.Undo();
+        Eq((Markdown.Write(editor.Doc), editor.Anchor, editor.Caret, editor.CanUndo),
+            (raw, 5, 1, false), "혼합 선택 해제를 한 번에 취소하고 선택 방향 복원");
+        editor.Redo();
+        Eq(Markdown.Write(editor.Doc), saved, "혼합 선택 해제 다시 실행");
+
+        var auto = new Editor(Markdown.ReadFile("<https://example.org>와 <foo@example.org>"));
+        auto.Select("https://exam".Length, auto.Doc.Text.IndexOf('@') + 1);
+        auto.SetLink(null);
+        var after = Markdown.ReadFile(Markdown.Write(auto.Doc));
+        var styles = after.Blocks[0].Content.Styles;
+        Eq((after.Text, styles[0].Link, styles[^1].Link), (auto.Doc.Text, "https://example.org", "mailto:foo@example.org"),
+            "자동 링크를 일부 해제해도 양끝의 주소 유지");
+        Eq(styles.Skip(auto.Start).Take(auto.End - auto.Start).All(s => s.Link == null), true, "선택한 자동 링크 부분만 해제");
+
+        foreach (var (source, expected) in new[]
+        {
+            ("[**안내**](a.md) 참고", "**안내** 참고"),
+            ("앞 [안내][문서]\n\n[문서]: a.md", "앞 안내\n\n[문서]: a.md"),
+            ("[그림](a.md) [![지도](map.png)](b.md)", "그림 ![지도](map.png)"),
+            ("<irc://example.org> [빈 주소]()", "<irc://example.org> 빈 주소")
+        })
+        {
+            var mixed = new Editor(Markdown.ReadFile(source));
+            mixed.Select(0, mixed.Current.Length);
+            mixed.SetLink(null);
+            Eq(Markdown.Write(mixed.Doc), expected, "링크만 해제하고 서식과 원문 유지 " + source);
+        }
+
+        foreach (string source in new[] { "일반 글자", "[가](a.md)\n\n[나](b.md)", "[가](a.md)<br>나", "https://example.org" })
+        {
+            var skip = new Editor(Markdown.ReadFile(source));
+            skip.Select(0, skip.Doc.Text.Length);
+            skip.SetLink(null);
+            Eq((skip.CanRemoveLink, skip.CanUndo), (false, false), "해제할 수 없는 범위는 변경하지 않음 " + source);
+        }
+    }
+
     public static void Model()
     {
         PlainAddresses();
@@ -768,6 +820,7 @@ static class Links
         AutoLinks.Model();
         LinkTitles();
         AdjacentLinks();
+        RemoveMixedLinks();
         LinkReferences();
         DocumentLinks();
         var editor = new Editor(Markdown.Read("앞**제주**도뒤"));
@@ -899,6 +952,7 @@ static class Links
         surface.Editor.Select(1, 3);
         Press(PhysicalKey.KeyK, ctrl);
         Eq(window.Input("LinkAddress").IsFocused, true, "선택한 글자에는 주소만 입력");
+        Eq(window.Visible("RemoveLinkButton"), false, "일반 글자만 선택하면 링크 해제 숨김");
         window.TextInput("file:///tmp/test");
         Press(PhysicalKey.Enter);
         Eq(window.Visible("LinkError") && window.Visible("Link"), true, "잘못된 주소 안내");
@@ -934,6 +988,20 @@ static class Links
         Eq(Markdown.Write(surface.Editor.Doc), "가나다라", "해제 버튼으로 주소만 제거");
         Press(PhysicalKey.KeyZ, ctrl);
         Eq(surface.Editor.CurrentLink, Other, "링크 해제 실행 취소");
+
+        open("앞 [**하나**](a.md)와 [둘](b.md)");
+        surface.Editor.Select(0, surface.Editor.Doc.Text.Length);
+        Press(PhysicalKey.KeyK, ctrl);
+        Eq((window.Input("LinkAddress").Value, window.Visible("RemoveLinkButton")), ("", true),
+            "혼합 선택에서 주소는 비워 두고 링크 해제 표시");
+        window.Click("RemoveLinkButton");
+        Eq((Markdown.Write(surface.Editor.Doc), surface.IsFocused), ("앞 **하나**와 둘", true), "두 링크 해제 후 서식과 포커스 유지");
+        Press(PhysicalKey.KeyZ, ctrl);
+        Eq(Markdown.Write(surface.Editor.Doc), "앞 [**하나**](a.md)와 [둘](b.md)", "두 링크를 한 번에 복원");
+        Click(Center(window.Get("LinkButton")));
+        window.TextInput("c.md");
+        Press(PhysicalKey.Enter);
+        Eq(Markdown.Write(surface.Editor.Doc), "[앞 **하나**와 둘](c.md)", "혼합 선택에 새 주소를 적용하면 하나의 링크로 연결");
 
         open("[하나](a.md)[둘](a.md)");
         surface.Editor.Select(0, 2);
