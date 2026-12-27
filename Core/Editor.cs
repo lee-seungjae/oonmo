@@ -902,8 +902,9 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         // 새 블록 경계까지 지나서, 선택 영역 뒤에 남아 있던 글자 바로 앞에 놓는다.
-        int pos = follow ? next.Start(i + blocks.Count)
-            : next.Start(i + blocks.Count - 1) + blocks[^1].Length - (last.Length - b);
+        int after = next.Blocks.Count - (Doc.Blocks.Count - j - 1);
+        int pos = follow ? next.Start(after)
+            : next.Start(after - 1) + next.Blocks[after - 1].Length - (last.Length - b);
         Apply(new(next, pos, pos));
     }
 
@@ -1160,6 +1161,29 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(Snapshot with { Doc = Doc.WithBlocks(blocks.ToImmutable()) });
     }
 
+    public bool CanSetAlert => !SourceMode && !HasSelection &&
+        (Current.Path.IsEmpty || Current.Path is [{ Kind: ContainerKind.Quote }] || Current.Alert != null);
+
+    // 여러 문단 중 어디서 종류를 바꿔도 인용 시작점 한 곳만 갱신한다.
+    public void SetAlert(int index, AlertKind? kind)
+    {
+        if (SourceMode || Composition != null || (uint)index >= Doc.Blocks.Count) return;
+        var block = Doc.Blocks[index];
+        if (block.Alert == kind) return;
+        if (!block.Path.IsEmpty)
+        {
+            if (block.Path[0].Kind != ContainerKind.Quote) return;
+            index = Doc.ContainerStart(index, 0);
+            block = Doc.Blocks[index];
+        }
+        var alert = kind is { } value ? block.AlertStart?.ChangeKind(value) ?? new AlertInfo(value) : null;
+        var step = PathStep.Quote with { Alert = alert };
+        // 표식 바로 뒤에서 인용 기호를 생략한 연속 줄도 단독으로 인용을 시작할 수 있어야 한다.
+        if (!block.Margins.IsEmpty && block.Margins[0] == "") block = block with { Margins = [] };
+        block = block with { Path = block.Path.IsEmpty ? [step] : block.Path.SetItem(0, step) };
+        Apply(Snapshot with { Doc = Doc.Change(index, 1, block) });
+    }
+
     // 인용선은 표의 모든 셀에서 함께 시작하고 끝나야 한다.
     public void ToggleQuote()
     {
@@ -1184,7 +1208,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             for (int i = first + 1; i <= last; i++) level = Math.Min(level, Doc.Blocks[i].Path.Shared());
             if (level > 0 && Doc.Blocks[first].Path[level - 1].Kind == ContainerKind.List) level--;
         }
-        bool joinLeft = !remove && first > 0 && Doc.Blocks[first].Path.Shared() >= level &&
+        bool joinLeft = !remove && first > 0 && Doc.Blocks[first - 1].Alert == null &&
+            Doc.Blocks[first].Path.Shared() >= level &&
             Doc.Blocks[first - 1].Path.Length > level && Doc.Blocks[first - 1].Path[level].Kind == ContainerKind.Quote;
         var replacement = new List<Block>();
         for (int i = first; i <= last; i++)
@@ -1209,7 +1234,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (!remove && last + 1 < Doc.Blocks.Count)
         {
             var after = Doc.Blocks[last + 1];
-            if (after.Path.Shared() == level && after.Path.Length > level && after.Path[level].Kind == ContainerKind.Quote)
+            if (after.AlertStart == null && after.Path.Shared() == level &&
+                after.Path.Length > level && after.Path[level].Kind == ContainerKind.Quote)
                 replacement.Add(after with { Path = after.Path.SetItem(level, new(ContainerKind.Quote)) });
         }
         Apply(new(Doc.Change(first, replacement.Count, replacement), Anchor, Caret));

@@ -166,6 +166,12 @@ public sealed partial class Editor
             for (int i = 0; i < body.Blocks.Count; i++)
             {
                 var block = body.Blocks[i];
+                if (block.AlertStart is { } alert)
+                {
+                    string header = alert.Header(body.NewLine).ReplaceLineEndings("\n");
+                    int marker = raw.IndexOf(header, at, StringComparison.Ordinal);
+                    if (marker >= 0) at = marker + header.Length;
+                }
                 if (block.Kind == Kind.Summary)
                 {
                     int label = raw.IndexOf("<summary>", at, StringComparison.OrdinalIgnoreCase);

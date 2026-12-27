@@ -133,7 +133,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool Number => Editor.Current.Marker?.Style == Kind.Number;
     public bool TaskList => Editor.Current.Marker?.Style == Kind.Task;
     public bool Quote => Editor.Current.Quoted;
-    public string ParagraphStyle => Editor.Current.IsMermaid ? "Mermaid" : Title(Editor.Current.Kind);
+    public string ParagraphStyle => Editor.Current.IsMermaid ? "Mermaid" :
+        Editor.Current is { Kind: Kind.Quote, Alert: not null } ? "알림" : Title(Editor.Current.Kind);
     public string DiagramAction => Editor.Current.IsMermaid ? "Mermaid 편집" : "Mermaid 삽입";
     public string ImageAction => Editor.SelectedImage != null ? "이미지 편집" : "이미지 삽입";
     internal event Action? ImageRequested;

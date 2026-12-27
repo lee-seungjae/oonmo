@@ -165,6 +165,8 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
 
     // 아래 표시 값은 경로를 확정할 때 계산한다. 복구본이나 편집 명령에 따로 쓰지 않는다.
     public TableCell? Cell { get; internal init; }
+    public AlertKind? Alert { get; internal init; }
+    public AlertInfo? AlertStart => Path.IsEmpty ? null : Path[0].Alert;
     public ImmutableArray<ItemMarker> Markers { get; internal init; } = [];
     public int ItemLevel => Path.LastIndexOfKind(ContainerKind.Item);
     public bool InList => ItemLevel >= 0;
@@ -442,8 +444,8 @@ public sealed record Document
         if (count == 1 && added == 1 && Blocks[start].Path == blocks[start].Path &&
             Blocks[start].Leaf == blocks[start].Leaf && Blocks[start].Cell == blocks[start].Cell)
         {
-            if (blocks[start].Markers != Blocks[start].Markers)
-                blocks[start] = blocks[start] with { Markers = Blocks[start].Markers };
+            if (blocks[start].Markers != Blocks[start].Markers || blocks[start].Alert != Blocks[start].Alert)
+                blocks[start] = blocks[start] with { Markers = Blocks[start].Markers, Alert = Blocks[start].Alert };
             return new(blocks.ToImmutable(), NewLine, Preamble, true);
         }
 

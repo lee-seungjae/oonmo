@@ -3,6 +3,24 @@ using System.Collections.Immutable;
 namespace Oonmo;
 
 public enum ContainerKind { Quote, List, Item, Table, Details }
+public enum AlertKind { Note, Tip, Important, Warning, Caution }
+
+public sealed record AlertInfo(AlertKind Kind, string? Opening = null)
+{
+    internal string Marker => $"[!{Kind.ToString().ToUpperInvariant()}]";
+    internal string Header(string newline) => Opening ?? $"> {Marker}{newline}";
+
+    // 별도 줄의 표식만 바꾸고 그 앞뒤의 빈 인용 줄과 개행은 보존한다.
+    internal AlertInfo ChangeKind(AlertKind kind)
+    {
+        var next = new AlertInfo(kind);
+        if (Opening == null) return next;
+        int start = Opening.IndexOf("[!", StringComparison.Ordinal);
+        int end = Opening.IndexOf(']');
+        return start < 0 || end < start ? next :
+            next with { Opening = Opening[..start] + next.Marker + Opening[(end + 1)..] };
+    }
+}
 
 // 화면에서는 항상 펼친다. Open은 파일을 읽는 쪽의 초기 상태만 지정한다.
 public sealed record DetailsInfo(bool Open, string? Opening = null, string? AfterOpening = null, string? Closing = null);
@@ -18,7 +36,7 @@ public sealed record ListInfo(char Marker, int First = 1)
 // 시작 단계만 속성을 갖는다. Done이 null인 항목은 체크박스가 없다.
 public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
     ListInfo? List = null, bool? Done = null, ImmutableArray<ColumnAlignment>? Columns = null,
-    DetailsInfo? Details = null)
+    DetailsInfo? Details = null, AlertInfo? Alert = null)
 {
     public static PathStep Quote => new(ContainerKind.Quote, true);
     public static PathStep ListStart(ListInfo info) => new(ContainerKind.List, true, List: info);
@@ -28,7 +46,8 @@ public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
     public PathStep Continue() => new(Kind);
 
     public bool Equals(PathStep other) =>
-        Kind == other.Kind && IsStart == other.IsStart && List == other.List && Done == other.Done && Details == other.Details &&
+        Kind == other.Kind && IsStart == other.IsStart && List == other.List && Done == other.Done &&
+        Details == other.Details && Alert == other.Alert &&
         (Columns is { } cols ? other.Columns is { } right && cols.AsSpan().SequenceEqual(right.AsSpan())
             : other.Columns == null);
 
@@ -40,6 +59,7 @@ public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
         hash.Add(List);
         hash.Add(Done);
         hash.Add(Details);
+        hash.Add(Alert);
         if (Columns is { } columns) foreach (var column in columns) hash.Add(column);
         return hash.ToHashCode();
     }
@@ -52,6 +72,7 @@ public readonly record struct PathStep(ContainerKind Kind, bool IsStart = false,
             List is { Marker: not ('-' or '+' or '*' or '.' or ')') } or { First: < 0 } ||
             Done != null && !(IsStart && Kind == ContainerKind.Item) ||
             (Details != null) != (IsStart && Kind == ContainerKind.Details) ||
+            Alert != null && (!IsStart || Kind != ContainerKind.Quote || !Enum.IsDefined(Alert.Kind)) ||
             (Columns != null) != (IsStart && Kind == ContainerKind.Table) ||
             Columns is { } cols && (cols.IsDefaultOrEmpty || cols.Any(c => !Enum.IsDefined(c))))
             throw new InvalidDataException("컨테이너 시작 속성이 올바르지 않습니다.");
@@ -97,6 +118,30 @@ internal static class ContainerPaths
             }
             if (b.Leaf == Kind.Summary && b.Details == null)
                 throw new InvalidDataException("접기 블록은 제목으로 시작해야 합니다.");
+            // 목록이나 다른 인용 안으로 옮긴 알림은 GitHub에서 일반 인용이다.
+            // 제목을 본문으로 되돌려 붙여넣거나 다시 저장할 때 표식이 사라지지 않게 한다.
+            for (int d = 1; d < b.Path.Length; d++)
+            {
+                if (b.Path[d].Alert is not { } nested) continue;
+                var quote = b.Path[..d].Add(PathStep.Quote);
+                string marker = nested.Marker;
+                if (b.Leaf == Kind.Body && d == b.Path.Length - 1)
+                {
+                    b = b with
+                    {
+                        Path = quote, Content = Rich.Plain(marker + " ") + b.Content, Lines = [], Margins = [],
+                        Source = b.Source == null ? null : marker + newLine + b.Source
+                    };
+                    result[i] = b;
+                }
+                else
+                {
+                    result[i] = b with { Path = [.. quote.Continued(), .. b.Path[(d + 1)..]] };
+                    b = new Block(Kind.Body, Rich.Plain(marker), newLine + newLine, marker) { Path = quote };
+                    result.Insert(i, b);
+                }
+                break;
+            }
             // 첫 문단이 사라지면 자식이 체크박스를 이어받을 수 있다. 같은 줄에는 본문만
             // 올 수 있으므로 표·인용 등의 앞에 빈 작업 문단을 두고 자식은 그 항목을 잇는다.
             for (int d = 1; !b.Path.IsDefault && d < b.Path.Length; d++)
@@ -125,8 +170,9 @@ internal static class ContainerPaths
                 cell = new(offset % columns.Length, offset < columns.Length,
                     offset < columns.Length ? columns[offset] : ColumnAlignment.Default);
             }
-            if (cell != b.Cell || !markers.SequenceEqual(b.Markers))
-                result[i] = b with { Cell = cell, Markers = markers };
+            var alert = b.Path.IsEmpty ? null : reader[0].Alert?.Kind;
+            if (cell != b.Cell || alert != b.Alert || !markers.SequenceEqual(b.Markers))
+                result[i] = b with { Cell = cell, Markers = markers, Alert = alert };
         }
         reader.Visit(result.Count, [], false);
         return result.ToImmutable();

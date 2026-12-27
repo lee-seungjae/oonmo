@@ -529,7 +529,52 @@ public static partial class Markdown
         if (blocks.Count == 0) blocks.Add(new(Kind.Body, Rich.Plain(""), "", ""));
         else KeepGap(blocks.Count, lines.Length);
         if (!collect && source.Contains("<details", StringComparison.OrdinalIgnoreCase)) ReadDetails(blocks, images);
+        if (!collect && source.Contains("[!", StringComparison.Ordinal))
+            ReadAlerts(blocks, newline, document, references);
         return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble));
+    }
+
+    // 접기와 목록까지 확정한 뒤 최상위 인용의 첫 문단만 검사한다.
+    // 첫 줄이 제목이나 코드의 일부이거나 실제 본문이 없으면 일반 인용으로 남긴다.
+    private static void ReadAlerts(ImmutableList<Block>.Builder blocks, string newline, bool document, ReferenceTable? references)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var first = blocks[i];
+            if (first is not { Leaf: Kind.Body, Path: [{ Kind: ContainerKind.Quote, IsStart: true }], Source: { } raw })
+                continue;
+            string line = FirstLine(raw);
+            var marker = line.AsSpan().Trim(" \t");
+            if (marker is not ['[', '!', .., ']']) continue;
+            AlertKind? kind = marker[2..^1].ToString().ToUpperInvariant() switch
+            {
+                "NOTE" => AlertKind.Note, "TIP" => AlertKind.Tip, "IMPORTANT" => AlertKind.Important,
+                "WARNING" => AlertKind.Warning, "CAUTION" => AlertKind.Caution, _ => null
+            };
+            if (kind == null) continue;
+
+            Block body;
+            string opening = first.Margins[0] + line;
+            if (line.Length < raw.Length)
+            {
+                // 보통은 표식과 본문이 한 문단이다. 이미지 위치는 원문을 읽을 때 이미 수집했다.
+                var eol = FirstNewLine(raw);
+                opening += eol;
+                body = ReadParagraph(raw[(line.Length + eol.Length)..], Kind.Body, 0, true, document, default, references)
+                    with { Path = first.Path, Eol = first.Eol, Margins = first.Margins.RemoveAt(0) };
+            }
+            else
+            {
+                // 빈 줄, 목록, 표 등으로 시작하면 다음 블록이 인용의 시작을 이어받는다.
+                if (i + 1 == blocks.Count || blocks[i + 1].Path.Shared() == 0) continue;
+                opening += first.Eol;
+                blocks.RemoveAt(i);
+                body = blocks[i];
+            }
+            var alert = new AlertInfo(kind.Value);
+            if (opening != alert.Header(newline)) alert = alert with { Opening = opening };
+            blocks[i] = body with { Path = body.Path.SetItem(0, PathStep.Quote with { Alert = alert }) };
+        }
     }
 
     // 문단을 끊고 새 목록을 시작하려면 첫 항목에 내용이 있고 번호가 1이어야 한다.
@@ -992,6 +1037,7 @@ public static partial class Markdown
             bool last = i == doc.Blocks.Count - 1;
             if (!last && block.Source != null && block.UnclosedFence is { } fence)
                 value += doc.NewLine + fence;
+            if (block.AlertStart is { } alert) output.Append(alert.Header(doc.NewLine));
             WriteMargins(output, block, value, widths, doc, i, replacements);
             if (block.Details is { } info)
             {

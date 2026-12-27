@@ -159,7 +159,8 @@ public sealed partial class EditorSurface
     private Size arrangedSize;
     private Rect viewport;
     private float searchInset;
-    private readonly List<(int Start, int End, Rect Box)> quotes = [];
+    private const float AlertHeading = 48, AlertBottom = 8;
+    private readonly List<(int Start, int End, Rect Box, AlertStyle? Alert)> quotes = [];
     private readonly List<(int Index, ItemMarker Marker, float X, int Depth)> markers = [];
 
     // 경로 순서대로 여백을 배정하고 시작 블록에서만 장식을 배치한다.
@@ -174,7 +175,8 @@ public sealed partial class EditorSurface
             if (step.Kind == ContainerKind.Quote)
             {
                 if (step.IsStart)
-                    quotes.Add((index, Editor.Doc.ContainerEnd(index, d), new Rect(x, 0, Math.Max(40, end - x), 0)));
+                    quotes.Add((index, Editor.Doc.ContainerEnd(index, d), new Rect(x, 0, Math.Max(40, end - x), 0),
+                        step.Alert is { } alert ? AlertStyle.For(alert.Kind) : null));
                 x += 20;
                 end -= 16;
             }
@@ -264,7 +266,8 @@ public sealed partial class EditorSurface
             LineHeight = inline ? LineHeight.Multiple(IsHeading(b) ? 1.25f : 1.5f) : null,
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
-            Color = ink.Link != null ? LinkInk : b.Quoted || b.Kind is Kind.H6 or Kind.Definition ? MutedInk : BodyInk,
+            Color = ink.Link != null ? LinkInk : b.Kind is Kind.H6 or Kind.Definition ||
+                b.Quoted && (b.Alert == null || b.Path.Skip(1).Any(s => s.Kind == ContainerKind.Quote)) ? MutedInk : BodyInk,
             Decoration = (ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
                 (ink.Has(Mark.Underline) || ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None)
         };
@@ -421,6 +424,9 @@ public sealed partial class EditorSurface
             var block = Editor.Doc.Blocks[index];
             var (left, available) = ContainerBounds(index, x, width);
             y += GapBefore(index, block);
+            if (index > 0 && rows[^1].Block.Alert != null && (block.Alert == null || block.AlertStart != null))
+                y += AlertBottom;
+            if (block.AlertStart != null) y += AlertHeading;
             if (block.Cell != null)
             {
                 var table = TableRange.At(Editor.Doc, index);

@@ -53,6 +53,23 @@ public sealed partial class EditorSurface
         return new(dc);
     }
 
+    private static Rect AlertTitle(Rect panel, float top, AlertStyle style) =>
+        new(panel.X + 20, top + 8, 28 + 9 * style.Title.Length, 24);
+
+    private (int Index, Rect Box)? AlertAt(Point point)
+    {
+        EnsureRows();
+        if (!viewport.Contains(point)) return null;
+        foreach (var (start, _, panel, alert) in quotes)
+        {
+            if (alert == null) continue;
+            var title = AlertTitle(panel, rows[start].OuterTop - AlertHeading, alert);
+            if (title.Top > point.Y) break;
+            if (title.Contains(point)) return (start, title);
+        }
+        return null;
+    }
+
     private float scale;
     private void Render(DrawingSurfacePaintContext context)
     {
@@ -69,12 +86,16 @@ public sealed partial class EditorSurface
             {
                 DrawFront();
                 DrawDetails();
-                foreach (var (start, end, panel) in quotes)
+                foreach (var (start, end, panel, alert) in quotes)
                 {
-                    float top = rows[start].OuterTop;
-                    float height = rows[end - 1].OuterBottom - top;
-                    if (top + height < viewport.Top || top > viewport.Bottom) continue;
-                    Fill(new(panel.X, top, 4, height), RuleColor);
+                    float top = rows[start].OuterTop - (alert == null ? 0 : AlertHeading);
+                    float bottom = rows[end - 1].OuterBottom + (alert == null ? 0 : AlertBottom);
+                    if (bottom < viewport.Top || top > viewport.Bottom) continue;
+                    Fill(new(panel.X, top, 4, bottom - top), alert?.Ink ?? RuleColor);
+                    if (alert == null) continue;
+                    var title = AlertTitle(panel, top, alert);
+                    alert.Icon.Draw(dc, new Rect(title.X, title.Center.Y - 8, 16, 16));
+                    Label(alert.Title, title.X + 24, title.Center.Y, 16, alert.Ink, bold: true);
                 }
                 foreach (var (index, marker, x, depth) in markers)
                 {

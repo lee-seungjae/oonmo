@@ -11,6 +11,8 @@ public sealed partial class EditorSurface
     private (int Start, int End)? dragOrigin;
     private bool dragByParagraph;
     private (int Index, int Level)? pressedTask;
+    private int? pressedAlert;
+    internal event Action<int, Rect>? AlertRequested;
     private string? pressedLink;
     private string? hoveredLink;
     private long? pressedPointer;
@@ -221,6 +223,7 @@ public sealed partial class EditorSurface
         if (slider != null) { slider = null; InvalidateVisual(); }
         pressedTask = null;
         pressedDetails = null;
+        pressedAlert = null;
         pressedLink = null;
         pressedCopy = null;
         dragging = false;
@@ -308,8 +311,9 @@ public sealed partial class EditorSurface
         pressedPointer = e.PointerId;
         pressedTask = TaskAt(point);
         pressedDetails = details;
+        pressedAlert = AlertAt(point)?.Index;
         pressedLink = CommandModifier(e.Modifiers) ? LinkAt(point) : null;
-        if (pressedTask == null && pressedDetails == null && pressedLink == null)
+        if (pressedTask == null && pressedDetails == null && pressedAlert == null && pressedLink == null)
         {
             dragging = true;
             if (clickCount < 3 && ImageAt(point) is int at)
@@ -401,7 +405,7 @@ public sealed partial class EditorSurface
             Cursor = resizeCursor;
             return;
         }
-        if (FrontContains(point) || pans.Values.Any(p => p.Track(scroll).Contains(point)))
+        if (FrontContains(point) || AlertAt(point) != null || pans.Values.Any(p => p.Track(scroll).Contains(point)))
         {
             ShowLinkHint(null);
             Cursor = handCursor;
@@ -424,6 +428,7 @@ public sealed partial class EditorSurface
         }
         var task = pressedTask;
         var details = pressedDetails;
+        var alert = pressedAlert;
         var link = pressedLink;
         var code = pressedCopy;
         CancelPointer();
@@ -434,6 +439,8 @@ public sealed partial class EditorSurface
             ClearCopyFeedback();
             Model.CopyCode(index, () => ShowCopied(index));
         }
+        else if (alert is int start && AlertAt(Local(e.Position)) is { } title && title.Index == start)
+            AlertRequested?.Invoke(start, title.Box.Offset(Bounds.X, Bounds.Y));
         else if (details is int heading && DetailsOptionAt(Local(e.Position)) == heading)
             Editor.ToggleDetailsOpen(heading);
         else if (link != null && LinkAt(Local(e.Position)) == link)

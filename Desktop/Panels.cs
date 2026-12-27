@@ -5,6 +5,41 @@ internal sealed partial class MainWindow
     private string label = "", address = "";
     private bool insertLink, linkError;
     private int rows = 1, columns = 1;
+    private int alertIndex;
+    private Rect alertAnchor;
+
+    private void ShowAlertMenu(int index, Rect anchor)
+    {
+        if (Model.Editor.Doc.Blocks[index].Alert is not { } kind) return;
+        alertIndex = index;
+        alertAnchor = anchor;
+        OpenPanel("AlertMenu", "Alert" + kind);
+    }
+
+    private void AlertMenu(Div box)
+    {
+        void Choose(AlertKind? kind)
+        {
+            Dismiss();
+            Model.Edit(() => Model.Editor.SetAlert(alertIndex, kind));
+        }
+        box.Class = "popup menu slash-menu";
+        box.AriaLabel = "알림 종류";
+        var current = Model.Editor.Doc.Blocks[alertIndex].Alert;
+        foreach (var style in AlertStyle.All)
+        {
+            string id = "Alert" + style.Title;
+            box.Children.Add(new Button
+            {
+                Id = id, Ref = RefFor(id), Class = style.Kind == current ? "slash-item linked" : "slash-item",
+                AriaLabel = $"{style.Title} · {style.Label}",
+                Children = { new AwAUI.UI.Svg(style.Icon) { Width = 16, Height = 16 },
+                    Box("grow", style.Title), Box("small", style.Label) },
+                OnClick = _ => Choose(style.Kind)
+            });
+        }
+        box.Children.Add(ActionButton("AlertQuote", "일반 인용문으로 변경", () => Choose(null)));
+    }
 
     private void OpenPanel(string name, string first)
     {
@@ -26,6 +61,7 @@ internal sealed partial class MainWindow
         var anchor = panel switch
         {
             "PropertyMenu" => propertyAnchor,
+            "AlertMenu" => alertAnchor,
             "Styles" => Find("ParagraphButton")!.GetBoundingClientRect(),
             "Table" => Find("TableButton")!.GetBoundingClientRect(),
             _ => Surface.GetCaretRect().Offset(Surface.Bounds.X, Surface.Bounds.Y)
@@ -33,6 +69,7 @@ internal sealed partial class MainWindow
         var (w, h) = panel switch
         {
             "PropertyMenu" => (205, 292),
+            "AlertMenu" => (198, 206),
             "Link" => (356, 270), "Table" => (336, 304), _ => (166, 362)
         };
         var size = Root!.ViewportSize;
@@ -79,6 +116,7 @@ internal sealed partial class MainWindow
                 break;
             case "Table": TableTools(box); break;
             case "PropertyMenu": PropertyMenu(box); break;
+            case "AlertMenu": AlertMenu(box); break;
         }
         return box;
     }

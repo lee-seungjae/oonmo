@@ -45,7 +45,8 @@ internal sealed partial class MainWindow : WindowView
         Model.RemoteImagesChanged += Surface.ResetRemoteImages;
         Model.LinkRequested += ShowLinkEditor;
         Model.HeadingRequested += Surface.RevealHeading;
-        Model.EditorChanged += () => { if (panel == "Link") Dismiss(); };
+        Model.EditorChanged += () => { if (panel is "Link" or "AlertMenu") Dismiss(); };
+        Surface.AlertRequested += ShowAlertMenu;
         Surface.DiagramRequested += ShowDiagram;
         Surface.PropertyPressed += PropertyPressed;
         Model.ImageRequested += () => Model.EditImage(image =>

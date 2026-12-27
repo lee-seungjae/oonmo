@@ -2,7 +2,8 @@ namespace Oonmo;
 
 internal sealed partial class MainWindow
 {
-    private sealed record SlashItem(string Id, string Title, string Shortcut, string Aliases, Kind? Style = null)
+    private sealed record SlashItem(string Id, string Title, string Shortcut, string Aliases, Kind? Style = null,
+        AlertStyle? Alert = null)
     {
         public bool Matches(string query) =>
             Title.Replace(" ", "").Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -17,6 +18,8 @@ internal sealed partial class MainWindow
         new("Number", "번호 목록", "1.", "number ordered list", Kind.Number),
         new("Task", "체크리스트", "[ ]", "task todo checklist 할일", Kind.Task),
         new("Quote", "인용문", ">", "quote", Kind.Quote),
+        .. AlertStyle.All.Select(a => new SlashItem(a.Title, $"알림 · {a.Label}", a.Title,
+            $"alert {a.Title}", Alert: a)),
         new("Code", "코드 블록", "```", "code", Kind.Code),
         new("Rule", "구분선", "---", "divider rule hr", Kind.Rule),
         new("Table", "표", "", "table 테이블"),
@@ -54,6 +57,7 @@ internal sealed partial class MainWindow
             Kind.Bullet or Kind.Number or Kind.Task => editor.Current.Kind != item.Style,
             Kind.Code => editor.CanFormatBlock && !editor.Current.Content.HasImages,
             Kind.Quote => editor.CanFormatBlock && !editor.Current.Quoted,
+            null when item.Alert != null => editor.CanSetAlert,
             null when item.Id == "Details" => editor.CanInsertDetails,
             not null => editor.CanFormatBlock && editor.Current.Kind != item.Style,
             // 메뉴가 열리는 위치에서는 표도 삽입할 수 있다. '표'를 조합하는 중에도 항목을 유지한다.
@@ -110,6 +114,7 @@ internal sealed partial class MainWindow
         Model.Edit(() =>
         {
             if (!input.Complete(item.Style)) return;
+            if (item.Alert != null) Model.Editor.SetAlert(Model.Editor.Row, item.Alert.Kind);
             switch (item.Id)
             {
                 case "Table": ShowTableTools(); break;
@@ -149,7 +154,8 @@ internal sealed partial class MainWindow
                 OnClick = _ => ChooseSlash(item)
             };
             var icon = Box("slash-icon");
-            if (Icons.TryGetValue(item.Id + "Button", out var glyph))
+            if (item.Alert != null) icon.Children.Add(new AwAUI.UI.Svg(item.Alert.Icon) { Width = 16, Height = 16 });
+            else if (Icons.TryGetValue(item.Id + "Button", out var glyph))
                 icon.Children.Add(new AwAUI.UI.Svg(glyph) { Width = 19, Height = 19 });
             else icon.Children.Add(item.Id);
             button.Children.Add(icon);
