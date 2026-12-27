@@ -254,8 +254,13 @@ public sealed partial class Editor
                     }
                     continue;
                 }
-                if (block.IsMath && block.Source is { } math && !math.AsSpan().ContainsAny('\r', '\n'))
-                    at = Math.Min(raw.Length, at + 2);
+                // $$가 식과 같은 줄에 붙어 있으면 그 줄의 식까지 건너뛰지 않는다.
+                bool dollarMath = block.IsMath && block.Source.AsSpan().TrimStart(" \t").StartsWith("$$");
+                if (dollarMath && raw.IndexOf("$$", at, StringComparison.Ordinal) is >= 0 and var open)
+                {
+                    at = open + 2;
+                    if (raw.AsSpan(at).TrimStart(" \t").StartsWith("\n")) at = raw.IndexOf('\n', at) + 1;
+                }
                 else if (block.Kind == Kind.Code && raw.IndexOf('\n', at) is >= 0 and var start) at = start + 1;
                 foreach (var (from, end, ink) in block.Content.Runs())
                 {
@@ -341,7 +346,9 @@ public sealed partial class Editor
                 map[pos++] = at;
                 if (block.Cell == null || block.Eol.Length != 0)
                 {
-                    if (block.Kind == Kind.Code && block.UnclosedFence == null && at < raw.Length)
+                    if (dollarMath && raw.IndexOf("$$", at, StringComparison.Ordinal) is >= 0 and var endMarker)
+                        at = endMarker + 2;
+                    else if (block.Kind == Kind.Code && block.UnclosedFence == null && at < raw.Length)
                         at = raw.IndexOf('\n', at) is >= 0 and var close ? close + 1 : raw.Length;
                     if (at < raw.Length) at = raw.IndexOf('\n', at) is >= 0 and var line ? line + 1 : raw.Length;
                 }

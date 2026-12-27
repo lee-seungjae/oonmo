@@ -99,6 +99,7 @@ internal static class MathSyntax
             (next == 0 || !char.IsWhiteSpace(text[at + next]));
     }
 
+    // 문단이나 표 안에서 닫히지 않은 $$금액 같은 줄까지 새 블록으로 나누지 않는다.
     public static bool DisplayStart(string line)
     {
         var text = line.AsSpan().Trim(" \t");
@@ -108,20 +109,28 @@ internal static class MathSyntax
     public static string? Display(Func<int, string> raw, int start, int end, out int last)
     {
         last = start;
-        if (!DisplayStart(raw(start))) return null;
-        var first = raw(start).Trim(' ', '\t');
-        if (first.Length > 2) return first[2..^2];
+        var first = raw(start).AsSpan().TrimStart(" \t");
+        if (!first.StartsWith("$$")) return null;
+        var head = first[2..].TrimEnd(" \t");
+        if (head.EndsWith("$$")) return head.Length > 2 ? head[..^2].ToString() : null;
+
+        // 여는 줄과 닫는 줄에 식이 붙어 있는지를 각각 판정한다.
+        // 기호만 있는 줄은 빼고 식 안의 들여쓰기와 줄 끝 공백은 보존한다.
+        var parts = new List<string>();
+        if (!head.IsEmpty) parts.Add(first[2..].ToString());
         for (int i = start + 1; i < end; i++)
         {
-            string line = raw(i).Trim(' ', '\t');
-            if (line == "$$")
+            string line = raw(i);
+            var text = line.AsSpan().Trim(" \t");
+            if (text.IsEmpty || text.StartsWith("```") || text.StartsWith("~~~") ||
+                text.Length > 2 && text.StartsWith("$$")) break;
+            if (text.EndsWith("$$"))
             {
+                if (text.Length > 2) parts.Add(line.AsSpan().TrimEnd(" \t")[..^2].ToString());
                 last = i;
-                return string.Join('\n', Enumerable.Range(start + 1, i - start - 1).Select(raw));
+                return string.Join('\n', parts);
             }
-            // 닫지 않은 수식이 다음 코드 예제의 기호를 가져가지 않게 한다.
-            if (line.StartsWith("```", StringComparison.Ordinal) || line.StartsWith("~~~", StringComparison.Ordinal))
-                break;
+            parts.Add(line);
         }
         return null;
     }

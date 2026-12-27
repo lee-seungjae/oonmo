@@ -6,6 +6,8 @@ using static Checks;
 
 internal static class FormulaTests
 {
+    private const string MixedDelimiters = "$$\nx+y=1$$\n\n$$x+y=1\n$$\n\n$$\nx+y=1\n$$";
+
     private const string Sample = """
         면적은 $a^2 + b^2$입니다.
 
@@ -105,11 +107,58 @@ internal static class FormulaTests
         Eq(Markdown.Read("$$x^2$$").Blocks.Single().Text, "x^2", "한 줄 독립 수식 읽기");
         Eq(Markdown.Read("$$\n닫히지 않음\n\n# 뒤").Blocks[^1].Kind, Kind.H1, "뒤 문단 보호");
         Eq(Markdown.Read("> $$\n> x_1\n> $$").Blocks.Single().Text, "x_1", "인용 안의 독립 수식");
+        DisplayDelimiters();
         Eq(Inline(Markdown.Read("| 값 |\n| --- |\n| $a\\|b$ |")).Single(), "a|b", "표 안의 수식");
         var inside = new Editor(Markdown.Read("**앞 $a*b*c + [x](z) + `code`$ 뒤**"));
         Eq(inside.Doc.Text, "앞 \uFFFC 뒤", "수식 내부의 강조·링크·코드 격리");
         Eq(inside.Current.Content.Styles.All(s => s.Has(Mark.Bold)), true, "수식 바깥 서식 유지");
         Eq(Markdown.Write(Type("$a*b*c$").Doc), "$`a*b*c`$", "GitHub 강조와 충돌하지 않는 대체 문법");
+    }
+
+    private static void DisplayDelimiters()
+    {
+        foreach (var raw in new[] { "$$\nx+y=1$$", "$$x+y=1\n$$", "$$\nx+y=1\n$$", "$$x+y=1$$" })
+        {
+            var block = Markdown.Read(raw).Blocks.Single();
+            Eq((block.IsMath, block.Text), (true, "x+y=1"), "구분 기호와 수식의 줄 배치 " + raw);
+        }
+        foreach (string gap in new[] { "\n", "\n\n", "\r\n\r\n" })
+        {
+            string raw = MixedDelimiters.Replace("\n\n", gap);
+            var doc = Markdown.Read(raw);
+            Eq(doc.Blocks.Count, 3, "같은 수식 세 개를 각각 인식");
+            Eq(doc.Blocks.All(b => b.IsMath && b.Text == "x+y=1"), true, "수식 본문에 달러 기호 없음");
+            Eq(Markdown.Write(doc), raw, "편집하지 않은 수식의 구분 기호와 개행 유지");
+            var editor = new Editor(doc);
+            int offset = 0;
+            for (int i = 0; i < 3; i++)
+            {
+                int start = doc.Start(i);
+                editor.Select(start, start + doc.Blocks[i].Length);
+                editor.SetSourceMode(true);
+                offset = editor.Doc.Text.IndexOf("x+y=1", offset, StringComparison.Ordinal);
+                Eq((editor.Anchor, editor.SelectedText), (offset, "x+y=1"), "소스에서 해당 수식만 선택");
+                // 선택 방향을 바꿔 직전 모드의 선택을 그대로 복원하는 경로를 피한다.
+                editor.Select(editor.Caret, editor.Anchor);
+                offset = editor.Anchor;
+                editor.SetSourceMode(false);
+                Eq((editor.Anchor, editor.Caret), (start + doc.Blocks[i].Length, start), "본문에서 같은 수식을 역방향 선택");
+            }
+        }
+
+        var multi = Markdown.Read("> $$a\r\n>  + b\r\n>  = c$$  \r\n> 다음");
+        Eq((multi.Blocks[0].Quoted, multi.Blocks[0].Text, multi.Blocks[1].Text),
+            (true, "a\n + b\n = c", "다음"), "인용 안에서 첫 줄과 마지막 줄의 수식 내용 유지");
+        foreach (var gap in new[] { "\n\n", "\n \t\n" })
+        {
+            var broken = Markdown.Read("$$미완성" + gap + "$$\nx\n$$");
+            Eq((broken.Blocks[0].Kind, broken.Blocks[1].IsMath, broken.Blocks[1].Text),
+                (Kind.Body, true, "x"), "미완성 수식이 빈 줄 뒤의 수식을 삼키지 않음");
+            Eq(Markdown.Read("$$\nx" + gap + "y\n$$").Blocks.Any(b => b.IsMath), false, "빈 줄을 넘어 닫지 않음");
+        }
+        Eq(Markdown.Read("$$x\n```txt\ny$$\n```").Blocks[^1].Language, "txt", "닫는 기호를 코드 블록에서 찾지 않음");
+        Eq(Markdown.Read("가격\n$$100").Blocks.Single().Kind, Kind.Body, "미완성 달러 기호가 문단을 나누지 않음");
+        Eq(Markdown.Read("$$미완성\n$$y$$").Blocks[^1].Text, "y", "다음 수식의 구분 기호를 가져오지 않음");
     }
 
     private static readonly Dictionary<DiagramRequest, DiagramResult> native = [];
@@ -123,7 +172,7 @@ internal static class FormulaTests
             new(@"\frac{a}{b} + c^2", DisplayMath: true), new(@"\sum_{i=1}^{n} i", DisplayMath: true),
             new(@"\frac{", DisplayMath: false), new(@"\mathbb{C}", DisplayMath: false),
             new(@"\def\oonmo{x}\oonmo", DisplayMath: false), new(@"\oonmo", DisplayMath: false),
-            new(@"\sqrt{x}", DisplayMath: false)
+            new(@"\sqrt{x}", DisplayMath: false), new("x+y=1", DisplayMath: true)
         })
         {
             var result = native[request] = await renderer.GetAsync(request, false, default);
@@ -215,6 +264,33 @@ internal static class FormulaTests
         Eq(dialog.Input("SourceBox").Value, @"\frac{a}{b} + c^2", "독립 수식 편집");
         dialog.Click("Cancel");
         WaitForUi(() => !window.Model.Busy);
+
+        Load("");
+        surface.Focus();
+        var ctrl = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        window.KeyDown(PhysicalKey.Slash, ctrl);
+        window.TextInput(MixedDelimiters);
+        window.KeyDown(PhysicalKey.Slash, ctrl);
+        editor = surface.Editor;
+        Eq((editor.SourceMode, editor.Doc.Blocks.Count), (false, 3), "소스 모드에서 입력한 세 수식 분리");
+        WaitForUi(() => surface.GetBlockBounds(0).Height != 62);
+        Save(window, "mixed-delimiters");
+        for (int i = 0; i < 3; i++)
+        {
+            int at = editor.Doc.Start(i);
+            editor.Select(at, at + editor.Doc.Blocks[i].Length);
+            window.KeyDown(PhysicalKey.Enter);
+            dialog = Modal();
+            Eq(dialog.Input("SourceBox").Value, "x+y=1", "구분 기호 없이 수식 하나만 열기");
+            dialog.Fill("SourceBox", $"x+y={i + 2}");
+            dialog.Click("ApplyButton");
+            WaitForUi(() => !window.Model.Busy);
+            var reopened = Markdown.ReadFile(Markdown.Write(editor.Doc));
+            Eq(reopened.Blocks.Count, 3, "한 식을 편집하고 다시 열어도 세 수식 유지");
+            for (int j = 0; j < 3; j++)
+                Eq((reopened.Blocks[j].IsMath, reopened.Blocks[j].Text), (true, j <= i ? $"x+y={j + 2}" : "x+y=1"),
+                    "편집한 식만 변경");
+        }
 
         const string equation = "$$\nx+y=1\n$$";
         foreach (bool before in new[] { true, false })
