@@ -48,6 +48,7 @@ internal static class InlineMarkdown
         KeyboardInput();
         SuperscriptAndSubscript();
         UnderlineAndHighlight();
+        MarkTagVariants();
         Boundaries();
         HardBreakFormatting();
         PreserveSource();
@@ -238,6 +239,60 @@ internal static class InlineMarkdown
             spaces.Toggle(mark);
             Reopen(spaces, "공백에 적용한 서식");
         }
+    }
+
+    private static void MarkTagVariants()
+    {
+        foreach (var (opening, closing, mark) in new[]
+        {
+            ("<INS>", "</ins>", Underline), ("<ins class=\"x\" >", "</INS >", Underline),
+            ("<ins >", "</ins>", Underline), ("<mArk style='color:red'>", "</MARK>", Highlight),
+            ("<mark\r\n data-test='> </mark>'>", "</mark>", Highlight)
+        })
+        foreach (var (gap, visible, saved) in new[] { (" ", " ", " "), ("\n", " ", " "), ("  \r\n", "\n", "  \r\n") })
+        {
+            string raw = $"앞 {opening}첫 줄{gap}둘째 줄{closing} 뒤";
+            var e = new Editor(Markdown.ReadFile(raw));
+            Eq(e.Doc.Text, $"앞 첫 줄{visible}둘째 줄 뒤", "태그의 대소문자, 속성, 문단 안 줄바꿈");
+            Eq(e.Current.Content.Runs().Select(r => r.Style.Marks).SequenceEqual([Plain, mark, Plain]),
+                true, "다음 줄의 닫는 태그까지만 서식 적용");
+            Eq(Markdown.Write(e.Doc), raw, "편집 전에는 줄바꿈과 속성 보존");
+            string edited = $"앞 {opening}첫 줄{saved}둘X째 줄{closing} 뒤";
+            e.Move(e.Doc.Text.IndexOf("둘째", StringComparison.Ordinal) + 1);
+            e.Insert("X");
+            Eq(Markdown.Write(e.Doc), edited, "둘째 줄만 편집해도 여는 태그와 닫는 태그 보존");
+            Reopen(e, "여러 줄 서식 편집");
+            e.Undo();
+            e.ReplaceMatches(new SearchResults(e.Doc, "둘째"), "둘X째");
+            Eq(Markdown.Write(e.Doc), edited, "찾기 바꾸기도 태그 한 쌍을 함께 저장");
+        }
+
+        const string nested = "<mark id='바깥'>앞 <INS title='본문'>본문</ins> 뒤</mark>";
+        var inner = new Editor(Markdown.ReadFile(nested));
+        inner.Select(2, 4);
+        inner.SetSourceMode(true);
+        Eq(inner.Start, nested.LastIndexOf("본문", StringComparison.Ordinal), "속성값과 본문이 같아도 본문에 선택 대응");
+        inner.SetSourceMode(false);
+        inner.Move(3);
+        inner.Insert("X");
+        Eq(Markdown.Write(inner.Doc), nested.Replace(">본문", ">본X문"), "중첩한 태그의 속성을 복제하지 않고 바깥 태그 유지");
+        Reopen(inner, "중첩한 하이라이트와 밑줄의 속성");
+
+        const string tags = "<ins id='a'>가나</ins><ins id='b'>다라</ins>";
+        var two = new Editor(Markdown.ReadFile(tags));
+        two.Move(1);
+        two.Insert("X");
+        using var data = new MemoryStream();
+        using (var zip = new ZipArchive(data, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, two.Doc);
+        using var archive = new ZipArchive(data, ZipArchiveMode.Read);
+        Eq(Markdown.Write(RecoveryFormat.Read(archive)), tags.Replace("가나", "가X나"), "복구 후에도 이웃한 태그의 속성 구분");
+        two.Select(0, 3);
+        two.Toggle(Underline);
+        Eq(Markdown.Write(two.Doc), "가X나<ins id='b'>다라</ins>", "서식 해제 시 해당 속성만 제거");
+        Eq(Markdown.Parse("**<Ins class='x'>가나</INS>**").Styles.All(s => s.Marks == (Bold | Underline)),
+            true, "강조 안의 대소문자가 섞인 서식");
+        Eq(Markdown.Parse("<Ins>앞<ins class='x'>안</INS>뒤</ins>").Text, "앞안뒤", "속성이 다른 같은 이름의 태그 중첩");
+        Eq(Markdown.Parse("<ins onclick='x'>글</ins>").Text, "<ins onclick='x'>글</ins>", "이벤트 속성은 원문으로 표시");
     }
 
     private static void References()

@@ -27,11 +27,25 @@ internal sealed record LinkTarget(string Url, string? Title = null, bool Angled 
     internal string? TitleText => Markdown.DecodeLinkTitle(Title);
 }
 
+// 기본 표기와 다른 태그가 있을 때만 같은 구간의 글자들이 원문과 중첩 순서를 공유한다.
+internal sealed record TagPair(string Opening, string Closing);
+internal sealed record MarkTags(TagPair? Underline, TagPair? Highlight, bool HighlightFirst = false)
+{
+    internal MarkTags? Keep(bool underline, bool highlight)
+    {
+        if (underline && highlight) return this;
+        if (underline && Underline != null) return Highlight == null && !HighlightFirst ? this : new(Underline, null);
+        if (highlight && Highlight != null) return Underline == null && !HighlightFirst ? this : new(null, Highlight);
+        return null;
+    }
+}
+
 public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage? Image = null)
 {
     public MarkdownLabel? Label { get; init; }
     public bool IsObject => Image != null || Label != null;
     internal Keycap? Key { get; init; }
+    internal MarkTags? Tags { get; init; }
     public bool IsKeycap => Key != null;
     public bool SharesKey(Ink other) => ReferenceEquals(Key, other.Key);
     internal LinkTarget? Target { get; init; } = Link == null ? null : new(Link);
@@ -48,10 +62,17 @@ public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage
     internal Ink Common(Ink other) => new Ink(Marks & other.Marks)
     {
         Target = SharesTarget(other.Target) ? Target : null,
-        Key = SharesKey(other) ? Key : null
+        Key = SharesKey(other) ? Key : null,
+        Tags = Tags?.Keep(Has(Mark.Underline) && other.Has(Mark.Underline) && Tags.Underline == other.Tags?.Underline,
+            Has(Mark.Highlight) && other.Has(Mark.Highlight) && Tags.Highlight == other.Tags?.Highlight)
     };
     public bool Has(Mark flag) => (Marks & flag) != 0;
-    public Ink Set(Mark flag, bool on) => this with { Marks = on ? Marks | flag : Marks & ~flag };
+    public Ink Set(Mark flag, bool on) => WithMarks(on ? Marks | flag : Marks & ~flag);
+    internal Ink WithMarks(Mark marks) => this with
+    {
+        Marks = marks,
+        Tags = Tags?.Keep(marks.HasFlag(Mark.Underline), marks.HasFlag(Mark.Highlight))
+    };
 }
 
 // 위치는 .NET 문자열과 입력기가 쓰는 UTF-16 단위로 센다. 마크다운 서식 기호는 위치 계산에서 제외한다.
@@ -117,6 +138,7 @@ public sealed record Rich(string Text, ImmutableArray<Ink> Styles)
         for (int i = 0, end; i < Length; i = end)
         {
             for (end = i + 1; end < Length && !Styles[i].IsObject && Styles[i].Marks == Styles[end].Marks &&
+                Styles[i].Tags == Styles[end].Tags &&
                 !Styles[end].IsObject && Styles[end].SharesKey(Styles[i]) && Styles[end].SharesTarget(Styles[i].Target); end++) { }
             yield return (i, end, Styles[i]);
         }

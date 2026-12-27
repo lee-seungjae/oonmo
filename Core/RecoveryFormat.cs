@@ -27,7 +27,8 @@ public static class RecoveryFormat
     // KeyStart는 키 밖이면 null, 새 키의 첫 구간이면 true, 같은 키의 서식이 달라지면 false다.
     internal sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
         string? LinkTitle = null, bool LinkAngled = false, bool AutoLink = false, string? LinkSourceUrl = null,
-        bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false, string? Label = null);
+        bool? KeyStart = null, ReferenceUse? Reference = null, bool ContinueReference = false, string? Label = null,
+        MarkTags? Tags = null);
     internal sealed record Cell(int Column, bool Header, ColumnAlignment Alignment, string? Divider, string? Extra);
     internal sealed record OldParagraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source,
         bool Done, int Number, string Language, int Depth, ImmutableArray<SourceLine> Lines, Cell? Cell,
@@ -71,7 +72,7 @@ public static class RecoveryFormat
                 r.Style.IsKeycap ? r.Start == 0 || !r.Style.SharesKey(b.Content.Styles[r.Start - 1]) : null,
                 r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target) ? null : r.Style.Target?.Reference,
                 r.Style.Target?.Reference != null && r.Start > 0 && r.Style.SharesTarget(b.Content.Styles[r.Start - 1].Target),
-                r.Style.Label?.Raw)).ToArray(),
+                r.Style.Label?.Raw, r.Style.Tags)).ToArray(),
             b.Eol, b.Source, b.Language,
             b.Lines, b.UnclosedFence, b.OriginalTightStart, b.Path, b.Margins, b.OriginalPrefix,
             b.Divider, b.Extra, b.IndentedCode, b.Note?.Id)).ToArray();
@@ -173,6 +174,7 @@ public static class RecoveryFormat
                     throw new InvalidDataException();
                 var ink = new Ink(r.Marks, Image: LoadImage(r.Image))
                 {
+                    Tags = r.Tags,
                     Label = r.Label switch
                     {
                         null => null,

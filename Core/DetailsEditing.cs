@@ -23,7 +23,7 @@ public sealed partial class Editor
         if (Composition != null || SourceMode || (uint)index >= Doc.Blocks.Count) return;
         var b = Doc.Blocks[index];
         if (b.Details is not { } info) return;
-        var step = PathStep.DetailsStart(info with { Open = !info.Open, Opening = null });
+        var step = PathStep.DetailsStart(Markdown.ToggleOpen(info));
         Apply(Snapshot with { Doc = Doc.Change(index, 1, b with { Path = b.Path.SetItem(b.Path.Length - 1, step) }) });
     }
 

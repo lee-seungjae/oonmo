@@ -23,6 +23,62 @@ static class Details
         Eq(Markdown.Write(read), saved, "접기 블록의 반복 저장");
     }
 
+    private static void PlainTitles()
+    {
+        foreach (string title in new[] { "<ins>제목</ins>", "<mark>제목</mark>", "<strong>제목</strong>",
+            "<a href=\"/uri\">제목</a>", "<!--제목-->", "**제목**", "A &amp; B &lt;제목&gt;" })
+        {
+            string raw = Outer("본문").Replace("바깥", title);
+            var e = new Editor(Markdown.ReadFile(raw));
+            string plain = title.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">");
+            Eq((e.Current.Kind, e.Current.Content.Styles.All(s => s == default), e.Current.Text),
+                (Kind.Summary, true, plain), "HTML과 마크다운을 포함한 제목도 한 줄 평문");
+            e.Select(0, e.Doc.Text.Length);
+            var copy = new Editor(Markdown.Read(""));
+            copy.Paste(e.CopySelection());
+            Check(copy.Doc, raw);
+            e.Move(e.Doc.Text.Length);
+            e.Insert("!");
+            Check(e.Doc, raw.Replace("본문", "본문!"));
+            e.Undo();
+            e.Move(plain.IndexOf("제목", StringComparison.Ordinal) + 1);
+            e.Insert("X");
+            string edited = raw.Replace(title, title.Replace("제목", "제X목").Replace("<", "&lt;").Replace(">", "&gt;"));
+            Check(e.Doc, edited);
+            e.Undo();
+            Check(e.Doc, raw);
+            e.ReplaceMatches(new SearchResults(e.Doc, "제목"), "제X목");
+            Check(e.Doc, edited);
+        }
+
+        const string opening = "<DETAILS class='x' OPEN=\"false\" data-label='open >' name=faq>";
+        const string heading = "<SUMMARY id='제목' >제목</SUMMARY >";
+        string sample = opening + heading + "\n\n본문\n\n</DETAILS>";
+        var editor = new Editor(Markdown.ReadFile(sample));
+        Eq(editor.Current.Details?.Open, (bool?)true, "값이 false여도 open 속성이 있으면 펼침");
+        editor.ToggleDetailsOpen(0);
+        Check(editor.Doc, sample.Replace(" OPEN=\"false\"", ""));
+        editor.ToggleDetailsOpen(0);
+        Check(editor.Doc, sample.Replace(" OPEN=\"false\"", "").Replace("name=faq>", "name=faq open>"));
+        editor.Move(1);
+        editor.SetSourceMode(true);
+        Eq(editor.Caret, editor.Doc.Text.IndexOf(">제목", StringComparison.Ordinal) + 2, "제목 속성 뒤에 캐럿 대응");
+
+        foreach (string header in new[] { "<details\n  open='true'>\n<summary\n id='x'>", "<details\n>\n<summary\n>",
+            "<details >\n<summary >", "<details data-open='x'>\n<summary style='color:red'>" })
+        {
+            string raw = header + "가나</summary>\n\n본문\n\n</details>";
+            foreach (string source in new[] { raw, "> " + raw.Replace("\n", "\n> ") })
+            {
+                var e = new Editor(Markdown.ReadFile(source));
+                Eq(e.Current.Kind, Kind.Summary, "공백과 여러 줄 속성이 있는 접기 태그");
+                e.Move(1);
+                e.Insert("&");
+                Check(e.Doc, source.Replace("가나", "가&amp;나"));
+            }
+        }
+    }
+
     private static void PasteIncomplete()
     {
         const string opening = "<details>\n<summary>미닫힘</summary>";
@@ -165,6 +221,7 @@ static class Details
 
     internal static void Model()
     {
+        PlainTitles();
         PasteIncomplete();
         ReplaceNested();
         foreach (var sample in new[] { Example, Expanded(Example) })
@@ -234,7 +291,7 @@ static class Details
             Check(editor.Doc, raw.Insert(raw.IndexOf("자주", StringComparison.Ordinal), "새 "));
         }
         foreach (string raw in new[] { "```\n" + Example + "\n```", Example.Replace("</details>", ""),
-            Example.Replace("질문", "<b>질문</b>"), Example.Replace("<details>", "<details onclick='x'>") })
+            Example.Replace("질문", "<b>질문\n둘째 줄</b>"), Example.Replace("<details>", "<details onclick='x'>") })
         {
             var doc = Markdown.Read(raw);
             Eq(doc.Blocks.Any(b => b.Details != null), false, "코드와 지원하지 않는 HTML은 접기 블록으로 변환하지 않음");

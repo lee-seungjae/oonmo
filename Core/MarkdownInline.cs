@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Oonmo;
 
@@ -172,12 +173,12 @@ public static partial class Markdown
                 }
                 continue;
             }
-            if (source != null && c is '\r' or '\n')
+            if ((source != null || depth > 0) && c is '\r' or '\n')
             {
                 c = LineBreak(text, i, lineStart, value, styles);
                 lineStart = value.Length + 1;
                 int eolLength = text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n' ? 2 : 1;
-                if (active is not { Count: > 0 }) source.Boundary(i, value.Length, eolLength);
+                if (active is not { Count: > 0 }) source?.Boundary(i, value.Length, eolLength);
                 i += eolLength - 1;
                 while (i + 1 < text.Length && text[i + 1] is ' ' or '\t') i++;
             }
@@ -214,25 +215,35 @@ public static partial class Markdown
             }
             else if (c == '<' && !inAlt && MarkTag.Match(text, i) is { Success: true } open && !open.Groups["closing"].Success)
             {
-                string name = open.Groups["name"].Value;
-                string close = $"</{name}>";
+                string name = open.Groups["name"].Value.ToLowerInvariant();
                 int start = i + open.Length;
-                int end = scanner.FindDelimiter(start, close, open.Value);
-                if (end > start || end == start && name is "strong" or "em" or "del")
+                if (scanner.FindMarkClose(open) is { } close &&
+                    (close.Index > start || name is "strong" or "em" or "del"))
                 {
+                    Ink WithTag(Mark flag, string opening, string closing)
+                    {
+                        var ink = parent.Set(flag, true);
+                        TagPair? tag = open.ValueSpan.SequenceEqual(opening) && close.ValueSpan.SequenceEqual(closing)
+                            ? null : new(open.Value, close.Value);
+                        if (tag == null && parent.Tags == null) return ink;
+                        var tags = flag == Mark.Underline
+                            ? new MarkTags(tag ?? parent.Tags?.Underline, parent.Tags?.Highlight, parent.Has(Mark.Highlight))
+                            : new MarkTags(parent.Tags?.Underline, tag ?? parent.Tags?.Highlight);
+                        return ink with { Tags = tags };
+                    }
                     var ink = name switch
                     {
                         "kbd" => parent with { Key = new() },
                         "sup" => parent.Set(Mark.Subscript, false).Set(Mark.Superscript, true),
                         "sub" => parent.Set(Mark.Superscript, false).Set(Mark.Subscript, true),
-                        "ins" => parent.Set(Mark.Underline, true),
-                        "mark" => parent.Set(Mark.Highlight, true),
+                        "ins" => WithTag(Mark.Underline, "<ins>", "</ins>"),
+                        "mark" => WithTag(Mark.Highlight, "<mark>", "</mark>"),
                         "strong" => parent.Set(Mark.Bold, true),
                         "em" => parent.Set(Mark.Italic, true),
                         _ => parent.Set(Mark.Strike, true)
                     };
-                    Nested(start, text[start..end], ink);
-                    i = end + close.Length;
+                    Nested(start, text[start..close.Index], ink);
+                    i = close.Index + close.Length;
                     continue;
                 }
             }
@@ -489,14 +500,21 @@ public static partial class Markdown
             return (close >= 0 ? close : start) + ticks;
         }
 
-        // token이 없으면 보호된 구간 밖의 다음 강조 기호를 찾는다.
-        public int FindDelimiter(int start, string? token, string? openingTag = null)
+        public Match? FindMarkClose(Match open)
         {
+            int at = FindDelimiter(open.Index + open.Length, open.Groups["name"].Value.ToLowerInvariant(), tag: true);
+            return at < 0 ? null : MarkTag.Match(text, at);
+        }
+
+        // token이 없으면 보호된 구간 밖의 다음 강조 기호를 찾는다.
+        public int FindDelimiter(int start, string? token, bool tag = false)
+        {
+            bool multiline = token is null or "ins" or "mark";
             int nested = 0;
             for (int j = start; j < text.Length; j++)
             {
                 // 표시 글자나 태그는 줄 끝에서 멈추고 목적지·제목은 통째로 건너뛴다.
-                if (token != null && text[j] is '\r' or '\n') return token == "\n" ? j : -1;
+                if (!multiline && text[j] is '\r' or '\n') return token == "\n" ? j : -1;
                 // 주소 속 기호는 바깥 서식을 닫지 않는다. 주소 바로 뒤의 닫는 기호는 남겨 둔다.
                 if (!inAlt && token is null or "\n" && PlainUrl.At(text, j, text.Length, source: true) is { } url)
                 {
@@ -506,7 +524,7 @@ public static partial class Markdown
                 int end = LiteralEnd(j);
                 if (end > j)
                 {
-                    if (token is not (null or "\n") && text.AsSpan(j, end - j).ContainsAny('\r', '\n')) return -1;
+                    if (!multiline && token != "\n" && text.AsSpan(j, end - j).ContainsAny('\r', '\n')) return -1;
                     j = end - 1;
                     continue;
                 }
@@ -516,24 +534,24 @@ public static partial class Markdown
                     j = link.End - 1;
                     continue;
                 }
-                if (token == null)
+                if (token == null && text[j] is '*' or '_' or '~') return j;
+                if (text[j] == '<' && !inAlt && MarkTag.Match(text, j) is { Success: true } mark)
                 {
-                    if (text[j] is '*' or '_' or '~') return j;
-                    if (text[j] == '<' && !inAlt && MarkTag.Match(text, j) is { Success: true } tag && !tag.Groups["closing"].Success)
+                    bool closing = mark.Groups["closing"].Success;
+                    if (token == null && !closing && FindMarkClose(mark) is { } close)
+                        j = close.Index + close.Length - 1;
+                    else
                     {
-                        string closeTag = $"</{tag.Groups["name"].Value}>";
-                        int close = FindDelimiter(j + tag.Length, closeTag, tag.Value);
-                        if (close >= 0) j = close + closeTag.Length - 1;
+                        // 속성이나 대소문자가 달라도 같은 이름이면 안쪽 닫는 태그부터 소비한다.
+                        if (tag && mark.Groups["name"].Value.Equals(token, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!closing) nested++;
+                            else if (nested-- == 0) return j;
+                        }
+                        j += mark.Length - 1;
                     }
                 }
-                // 같은 태그가 중첩되면 안쪽 닫는 태그를 먼저 소비한다.
-                else if (openingTag != null && text[j] == '<' && text.AsSpan(j).StartsWith(openingTag, StringComparison.Ordinal))
-                    nested++;
-                else if (text.AsSpan(j).StartsWith(token, StringComparison.Ordinal))
-                {
-                    if (nested == 0) return j;
-                    nested--;
-                }
+                else if (!tag && token != null && text.AsSpan(j).StartsWith(token, StringComparison.Ordinal)) return j;
             }
             return -1;
         }

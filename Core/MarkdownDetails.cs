@@ -6,13 +6,36 @@ namespace Oonmo;
 
 public static partial class Markdown
 {
+    private const RegexOptions TagOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly Regex DetailsOpening = new(
-        """^(?<tag> {0,3}<details(?<open>[ \t]+open(?:[ \t]*=[ \t]*(?:"(?:open)?"|'(?:open)?'|open))?)?[ \t]*>[ \t]*)(?<inline><summary>.*</summary>[ \t]*)?$""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex DetailsTitle = new(@"^ {0,3}<summary>(?<text>[^<\r\n]*)</summary>[ \t]*$",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex DetailsTag = new(@"</?(?:details|summary)(?=[ \t/>])",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        @"^(?<tag> {0,3}<details" + HtmlAttributes + @">[ \t]*)(?<inline><summary(?=[ \t\r\n>])[\s\S]*)?\z", TagOptions);
+    private static readonly Regex DetailsTitle = new(
+        @"^(?<prefix> {0,3}<summary" + HtmlAttributes + @">)(?<text>[^\r\n]*?)(?<suffix></summary[ \t]*>[ \t]*)\z", TagOptions);
+    private static readonly Regex DetailsTag = new(@"</?(?:details|summary)(?=[ \t\r\n/>])", TagOptions);
+
+    // open은 값이 false여도 속성이 있으면 펼쳐진다. 다른 속성의 값에 들어간 open은 건드리지 않는다.
+    private static IEnumerable<Capture> OpenAttributes(Match tag)
+    {
+        var keys = tag.Groups["key"].Captures;
+        for (int i = 0; i < keys.Count; i++)
+            if (keys[i].ValueSpan.Equals("open", StringComparison.OrdinalIgnoreCase))
+                yield return tag.Groups["attribute"].Captures[i];
+    }
+
+    internal static DetailsInfo ToggleOpen(DetailsInfo info)
+    {
+        string? tag = info.Opening;
+        if (tag != null)
+        {
+            if (info.Open)
+            {
+                foreach (var attr in OpenAttributes(DetailsOpening.Match(tag)).Reverse())
+                    tag = tag.Remove(attr.Index, attr.Length);
+            }
+            else tag = tag.Insert(tag.LastIndexOf('>'), " open");
+        }
+        return info with { Open = !info.Open, Opening = tag };
+    }
 
     private static bool DetailsEnd(string text) =>
         text.AsSpan().Trim(" \t").Equals("</details>", StringComparison.OrdinalIgnoreCase);
@@ -46,6 +69,8 @@ public static partial class Markdown
             var summary = DetailsTitle.Match(source);
             // 빈 줄이 없으면 GitHub가 본문까지 HTML로 읽어 마크다운 서식을 적용하지 않는다.
             if (!summary.Success || heading + 1 < i && title.Eol is "\n" or "\r" or "\r\n") continue;
+            // 제목 뒤에 같은 줄로 이어지는 다른 접기 구조까지 제목 글자로 흡수하지 않는다.
+            if (DetailsTag.IsMatch(summary.Groups["text"].Value)) continue;
             string text = References.Replace(summary.Groups["text"].Value, m =>
                 m.Value == SpaceEntity ? " " : DecodeReference(m));
             if (text.AsSpan().ContainsAny('\r', '\n')) continue;
@@ -55,9 +80,10 @@ public static partial class Markdown
                 int before = blocks.Take(heading).Sum(part => part.Content.Images().Count());
                 images.Paths.RemoveRange(before, title.Content.Images().Count());
             }
-            var info = new DetailsInfo(match.Groups["open"].Success, match.Groups["tag"].Value,
+            var info = new DetailsInfo(OpenAttributes(match).Any(), match.Groups["tag"].Value,
                 inline ? "" : opening.Eol + title.Margins.FirstOrDefault(),
-                blocks[i - 1].Eol + b.Margins.FirstOrDefault() + raw);
+                blocks[i - 1].Eol + b.Margins.FirstOrDefault() + raw,
+                summary.Groups["prefix"].Value, summary.Groups["suffix"].Value);
             blocks[first] = new Block(Kind.Summary, Rich.Plain(text), title.Eol, source)
             {
                 Path = opening.Path.Add(PathStep.DetailsStart(info)), Margins = opening.Margins
@@ -92,9 +118,9 @@ public static partial class Markdown
         }
     }
 
-    private static string SummaryHtml(string text)
+    private static string SummaryHtml(string text, DetailsInfo info)
     {
-        var html = new StringBuilder("<summary>");
+        var html = new StringBuilder(info.SummaryOpening);
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
@@ -105,7 +131,7 @@ public static partial class Markdown
             else if (c == ' ' && (i == 0 || i == text.Length - 1 || text[i - 1] == ' ')) html.Append(SpaceEntity);
             else html.Append(c);
         }
-        return html.Append("</summary>").ToString();
+        return html.Append(info.SummaryClosing).ToString();
     }
 
     private static void CloseDetails(StringBuilder output, Document doc, int last, int shared, List<int> widths)

@@ -26,7 +26,13 @@ public static partial class Markdown
     private const string BreakStart = @"\G<br[ \t]*/?";
     private static readonly Regex BreakTag = new(BreakStart + ">", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex BreakAfterUrl = new(BreakStart + @"\\?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex MarkTag = new(@"\G<(?<closing>/)?(?<name>strong|em|del|kbd|sup|sub|ins|mark)>");
+    // 따옴표 안의 >는 태그를 닫지 않는다. 이벤트 속성이 있는 태그는 원문으로 남긴다.
+    private const string HtmlAttributes =
+        """(?>(?<attribute>[ \t\r\n]+(?<key>(?![oO][nN])[a-zA-Z_:][a-zA-Z0-9_.:-]*)""" +
+        """(?:[ \t\r\n]*=[ \t\r\n]*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?)*)[ \t\r\n]*""";
+    private static readonly Regex MarkTag = new(
+        @"\G<(?<closing>/)?(?:(?<name>strong|em|del|kbd|sup|sub)|(?<name>(?i:ins|mark))(?(closing)[ \t\r\n]*|" +
+        HtmlAttributes + @"))>", RegexOptions.CultureInvariant);
     // 글자로 입력한 태그와 문자 참조는 GitHub가 HTML로 소비하지 않도록 시작 문자만 보호한다.
     // 비교식과 URL의 쿼리 문자열은 그대로 둔다. 편집기가 만드는 태그·엔티티는 이 경로를 지나지 않는다.
     private const string CharacterReference = @"&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][A-Fa-f0-9]{1,6});";
@@ -572,6 +578,17 @@ public static partial class Markdown
                             break;
                         }
                         if (taskLine && i == start && Raw(i).Length == lines[i].TaskMarkerLength) break;
+                        // 접기 태그의 >가 다음 줄에 홀로 와도 인용문을 열지 않는다.
+                        if (next < end && Raw(next).AsSpan().TrimStart(' ').StartsWith(">") &&
+                            head.AsSpan().TrimStart(' ').StartsWith("<"))
+                        {
+                            string joined = Original(start, next);
+                            if (DetailsOpening.IsMatch(joined) || DetailsTitle.IsMatch(joined))
+                            {
+                                i = next;
+                                continue;
+                            }
+                        }
                         if (Interrupts(Raw(next), inParagraph: next < end)) break;
                         if (next == end)
                         {
@@ -1124,8 +1141,10 @@ public static partial class Markdown
             if (block.Details is { } info)
             {
                 string? afterOpening = block.OriginalPrefix == Prefixes(block).First ? info.AfterOpening : null;
-                output.Append(afterOpening ?? doc.NewLine + Prefixes(block, block.Path.Length, widths).Following);
-                output.Append(block.Source ?? SummaryHtml(block.Text));
+                string margin = Prefixes(block, block.Path.Length, widths).Following;
+                output.Append(afterOpening ?? doc.NewLine + margin);
+                string title = block.Source ?? SummaryHtml(block.Text, info);
+                output.Append(margin.Length == 0 ? title : LineEnding.Replace(title, m => m.Value + margin));
             }
             var left = block.Cell == null ? block : doc.Blocks[i];
             CloseDetails(output, doc, i, last ? 0 : doc.Blocks[i + 1].Path.Shared(), widths);
@@ -1402,7 +1421,7 @@ public static partial class Markdown
             // 강조가 강제 개행을 감싸면 기호도 두 줄을 함께 감싸도록 쓴다.
             while (CanBreak(end) && value.Styles[end].Marks != Mark.Plain &&
                 value.Styles[end].Link == null && !value.Styles[end].IsKeycap &&
-                !value.Styles[end].Has(Mark.Code | Mark.Superscript | Mark.Subscript | Mark.Underline | Mark.Highlight))
+                !value.Styles[end].Has(Mark.Code | Mark.Superscript | Mark.Subscript))
                 end = value.Text.IndexOf('\n', end + 1);
             if (end < 0) end = value.Length;
             string part = Inline(value.Slice(start, end - start), kind);
@@ -1605,8 +1624,14 @@ public static partial class Markdown
             {
                 if (flags.HasFlag(Mark.Superscript)) marks.Add(("<sup>", "</sup>"));
                 if (flags.HasFlag(Mark.Subscript)) marks.Add(("<sub>", "</sub>"));
-                if (flags.HasFlag(Mark.Underline)) marks.Add(("<ins>", "</ins>"));
-                if (flags.HasFlag(Mark.Highlight)) marks.Add(("<mark>", "</mark>"));
+                if (flags.HasFlag(Mark.Underline))
+                    marks.Add(ink.Tags?.Underline is { } ins ? (ins.Opening, ins.Closing) : ("<ins>", "</ins>"));
+                if (flags.HasFlag(Mark.Highlight))
+                {
+                    // 바깥 mark를 닫았다가 다시 열면 id 같은 속성이 복제된다.
+                    int at = ink.Tags?.HighlightFirst == true && flags.HasFlag(Mark.Underline) ? marks.Count - 1 : marks.Count;
+                    marks.Insert(at, ink.Tags?.Highlight is { } mark ? (mark.Opening, mark.Closing) : ("<mark>", "</mark>"));
+                }
                 if (flags.HasFlag(Mark.Bold)) marks.Add(("**", "**"));
                 if (flags.HasFlag(Mark.Italic)) marks.Add(("_", "_"));
                 if (flags.HasFlag(Mark.Strike)) marks.Add(("~~", "~~"));

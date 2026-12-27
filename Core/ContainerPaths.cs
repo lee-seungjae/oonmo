@@ -23,7 +23,8 @@ public sealed record AlertInfo(AlertKind Kind, string? Opening = null)
 }
 
 // 화면에서는 항상 펼친다. Open은 파일을 읽는 쪽의 초기 상태만 지정한다.
-public sealed record DetailsInfo(bool Open, string? Opening = null, string? AfterOpening = null, string? Closing = null);
+public sealed record DetailsInfo(bool Open, string? Opening = null, string? AfterOpening = null, string? Closing = null,
+    string SummaryOpening = "<summary>", string SummaryClosing = "</summary>");
 
 public sealed record ListInfo(char Marker, int First = 1)
 {

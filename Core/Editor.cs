@@ -117,7 +117,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             var left = at > 0 ? styles[at - 1] : default;
             var right = at < line.Length ? styles[at] : default;
             var common = left.Common(right);
-            return common with { Marks = state.Pending.Resolve(common.Marks) };
+            return common.WithMarks(state.Pending.Resolve(common.Marks));
         }
     }
 
@@ -740,7 +740,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             if ((first == last || block.Leaf is Kind.Definition or Kind.Footnote) && (a != 0 || b != block.Length)) block = block.As(Kind.Body);
             blocks.Add(block with
             {
-                Content = block.Content.Slice(a, b - a), Source = null, Lines = [], Margins = [],
+                Content = block.Content.Slice(a, b - a), Lines = [], Margins = [],
+                Source = block.Leaf == Kind.Summary && a == 0 && b == block.Length ? block.Source : null,
                 Path = first == last && (a != 0 || b != block.Length) ? [] :
                     Doc.Blocks[i].Cell != null ? Fragment(i)[..^1] : Fragment(i),
                 Eol = CopiedGap(i)

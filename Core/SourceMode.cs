@@ -214,10 +214,11 @@ public sealed partial class Editor
                     int marker = raw.IndexOf(header, at, StringComparison.Ordinal);
                     if (marker >= 0) at = marker + header.Length;
                 }
-                if (block.Kind == Kind.Summary)
+                if (block.Details is { } details)
                 {
-                    int label = raw.IndexOf("<summary>", at, StringComparison.OrdinalIgnoreCase);
-                    if (label >= 0) at = label + "<summary>".Length;
+                    string tag = details.SummaryOpening.ReplaceLineEndings("\n");
+                    int label = raw.IndexOf(tag, at, StringComparison.Ordinal);
+                    if (label >= 0) at = label + tag.Length;
                 }
                 // 문단 사이의 빈 줄 다음에 언어 이름이 있는 펜스가 와도 코드 본문부터 찾는다.
                 while (at < raw.Length && raw[at] == '\n') at++;
@@ -258,6 +259,21 @@ public sealed partial class Editor
                 else if (block.Kind == Kind.Code && raw.IndexOf('\n', at) is >= 0 and var start) at = start + 1;
                 foreach (var (from, end, ink) in block.Content.Runs())
                 {
+                    // 속성값에도 본문과 같은 글자가 있을 수 있으므로 새로 열린 태그 뒤부터 대응시킨다.
+                    if (ink.Tags is { } tags)
+                    {
+                        var previous = from == 0 ? null : block.Content.Styles[from - 1].Tags;
+                        int before = at;
+                        void SkipOpening(TagPair? tag, TagPair? prior)
+                        {
+                            if (tag == null || tag == prior) return;
+                            string opening = tag.Opening.ReplaceLineEndings("\n");
+                            int index = raw.IndexOf(opening, before, StringComparison.Ordinal);
+                            if (index >= 0) at = Math.Max(at, index + opening.Length);
+                        }
+                        SkipOpening(tags.Underline, previous?.Underline);
+                        SkipOpening(tags.Highlight, previous?.Highlight);
+                    }
                     var part = block.Text.AsSpan(from, end - from);
                     // 다음 문단에 같은 문자열이 있어도 지금 줄의 공백·개행부터 대응시킨다.
                     int bound = Math.Min(raw.Length - at, part.Length + 128);
