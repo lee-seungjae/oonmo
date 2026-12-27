@@ -1019,9 +1019,7 @@ public static partial class Markdown
             }
             else if (block.Details is { } details)
                 value = details.Opening ?? (details.Open ? "<details open>" : "<details>");
-            else if (block.IsList && block.Leaf == Kind.Body && block.Length == 0 && i + 1 < doc.Blocks.Count &&
-                doc.Blocks[i + 1].Path.Shared() == block.Path.Length && doc.Blocks[i + 1].Path.Length == block.Path.Length &&
-                (block.Kind != Kind.Task || doc.Blocks[i + 1].Leaf == Kind.Body))
+            else if (block.IsList && i + 1 < doc.Blocks.Count && NeedsItemPlaceholder(block, doc.Blocks[i + 1]))
                 value = SpaceEntity;
             else if (block.Leaf == Kind.Body && !block.IsList && (block.Kind != Kind.Quote ||
                 !block.Path[^1].IsStart || i + 1 < doc.Blocks.Count && doc.Blocks[i + 1].Path.Shared() >= block.Path.Length) &&
@@ -1099,6 +1097,16 @@ public static partial class Markdown
     private static bool HasItemContent(Block block) =>
         block.Length > 0 || block.Source == EmptyChildPlaceholder || IsParagraphPlaceholder(block.Source);
 
+    private static bool NeedsItemPlaceholder(Block item, Block next)
+    {
+        if (item.Leaf != Kind.Body || item.Length != 0 || next.Path.Shared() != item.Path.Length) return false;
+        if (next.Path.Length == item.Path.Length) return item.Kind != Kind.Task || next.Leaf == Kind.Body;
+        // 빈 글머리 바로 아래의 접기는 다시 읽을 때 항목의 첫 문단을 대신한다.
+        // 체크박스나 중첩 항목의 숫자 참조가 이미 그 자리를 지키면 그대로 둔다.
+        return next.Details != null && next.Path.Length == item.Path.Length + 1 &&
+            item.Kind != Kind.Task && !HasItemContent(item);
+    }
+
     // 빈 글머리는 앞 문단을 끊지 못하고 '-'는 밑줄 제목이 된다. 빈 줄 없이 첫 자식을
     // 시작할 때만 실제 공백 한 칸(&nbsp;)과 구분되는 숫자 참조를 쓴다.
     private static bool CanMarkEmptyChild(Block parent, Block child) =>
@@ -1125,6 +1133,7 @@ public static partial class Markdown
     // 빈 글머리와 첫 하위 블록 사이에 빈 줄을 넣으면 하위 블록이 항목 밖으로 나간다.
     internal static bool NeedsSingleBreak(Block left, Block right) =>
         left.IsList && !HasItemContent(left) && right.Path.Shared() >= left.Path.Length &&
+        !NeedsItemPlaceholder(left, right) &&
         (right.Path.Length > left.Path.Length || left.Kind == Kind.Task && right.Leaf != Kind.Body);
 
     private static string FirstLine(string text)

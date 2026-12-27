@@ -151,9 +151,53 @@ static class ListSpacing
         Check(empty, "- \n  - 자식\n\n- 형제", 2);
 
         EmptyItemSpacing();
+        EmptyItemBeforeDetails();
         IndentEmptyItem();
         FillEmptyItem();
         TableAfterNestedParagraph();
+    }
+
+    private static void EmptyItemBeforeDetails()
+    {
+        static string Child(string indent) =>
+            $"{indent}<details>\n{indent}<summary>목록 안</summary>\n\n{indent}안쪽\n{indent}</details>";
+        string child = Child("  ");
+        foreach (var (raw, wide) in new (string, int[])[]
+        {
+            ("- 항목\n\n" + child + "\n- 둘째", [1, 3]),
+            ("- 첫째\n- 항목\n" + child + "\n- 셋째", []),
+            ("- 첫째\n- 항목\n\n" + child + "\n\n  뒷문단", [1, 2, 4]),
+            ("1. 항목\n\n" + Child("   ") + "\n2. 둘째", [1, 3]),
+            ("10) 항목\n" + Child("    ").Replace("<details>", "<details open>"), []),
+            (("- 항목\n\n" + child + "\n\n" + child).ReplaceLineEndings("\r\n"), [1, 3])
+        })
+        foreach (bool byWord in new[] { false, true })
+        {
+            var edit = new Editor(Markdown.ReadFile(raw));
+            int at = edit.Doc.Text.IndexOf("항목", StringComparison.Ordinal);
+            if (byWord) edit.Move(at);
+            else edit.Select(at, at + "항목".Length);
+            edit.Delete(false, byWord);
+            Eq((edit.Current.Length, edit.Doc.Blocks[edit.Row + 1].Kind), (0, Kind.Summary),
+                "비운 첫 문단과 접기 제목은 별개 블록");
+            Check(edit, raw.Replace("항목", "&nbsp;"), wide);
+            Eq(edit.ListGapBefore(edit.Row + 1), wide.Contains(edit.Row + 1) ? ListGap.Loose : ListGap.Tight,
+                "빈 첫 문단과 접기 사이에도 목록 간격 적용");
+            edit.Undo();
+            Eq(Markdown.Write(edit.Doc), raw, "빈 항목으로 바꾸기 전 원문 복원");
+            edit.Redo();
+            edit.Insert("다시");
+            Check(edit, raw.Replace("항목", "다시"), wide);
+        }
+
+        var nested = new Editor(Markdown.Read("- 부모\n  - 항목\n\n" + Child("    ")));
+        nested.Select(nested.Doc.Start(1), nested.Doc.Start(1) + 2);
+        nested.Delete(false);
+        Check(nested, "- 부모\n  - &#160;\n\n" + Child("    "), 2);
+        var task = new Editor(Markdown.Read("- [ ] 항목\n" + child));
+        task.Delete(false, true);
+        Check(task, "- [ ] \n" + child);
+        Check(new Editor(Markdown.Read("- \n" + child)), "- \n" + child);
     }
 
     private static void IndentEmptyItem()
