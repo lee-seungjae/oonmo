@@ -256,13 +256,16 @@ internal static class WindowManagement
         string index = Path.Combine(folder, "목차.md");
         string path = Path.Combine(folder, "안내.md");
         string guide = Path.Combine(folder, "설치 #1.md");
+        string manual = Path.Combine(folder, "사용 설명서.MarkDown");
         string gap = string.Concat(Enumerable.Repeat("\n\n본문", 32));
         File.WriteAllText(index, "[안내](./안내.md) [옆](안내.md) [상위](../docs/안내.md) [없음](없는.md) [자신](목차.md)\n\n" +
             "[설치](설치%20%231.md#설치-방법) [중복](../docs/설치%20%231.md#%EC%98%88%EC%8B%9C-1) " +
             "[소스](설치%20%231.md#예시편집) [누락](설치%20%231.md#없는-제목) [오류](없는.md#제목) " +
-            "[내부](./목차.md#내-제목)" + gap + "\n\n## 내 제목" + gap);
+            "[내부](./목차.md#내-제목) [설명서](사용%20설명서.MarkDown) [목표](./사용%20설명서.MarkDown#목표)" +
+            gap + "\n\n## 내 제목" + gap);
         File.WriteAllText(path, "원본");
         File.WriteAllText(guide, "# 사용 안내" + gap + "\n\n## 설치 방법\n\n## 예시" + gap + "\n\n## 예" + gap);
+        File.WriteAllText(manual, "# 설명서" + gap + "\n\n## 목표" + gap);
         var source = manager.New();
         var model = source.Model;
         model.Dialogs = new TestDialogs();
@@ -306,6 +309,16 @@ internal static class WindowManagement
         Follow("자신");
         Eq((model.Editor.Doc, model.Dirty, launched), (before, true, 0), "원본 변경 유지와 브라우저 호출 방지");
         target.Close();
+
+        Follow("설명서");
+        WaitForUi(() => manager.Find(manual)?.Model.Busy == false);
+        var book = manager.Find(manual)!;
+        Eq(book.Model.Editor.Doc.Blocks[0].Text, "설명서", ".markdown 상대 링크로 문서 열기");
+        Follow("목표");
+        int heading = book.Model.Editor.Doc.Blocks.FindIndex(b => b.Text == "목표");
+        Eq((book.Window.IsActive, book.Surface.GetBlockBounds(heading).Top is >= 0 and < 32, launched),
+            (true, true, 0), "이미 열려 있는 .markdown 문서의 제목으로 이동");
+        book.Close();
 
         Follow("오류");
         Eq(model.Message.Contains("파일을 찾을 수 없"), true, "다른 문서의 제목으로 이동할 때 파일이 없으면 원래 창에서 안내");

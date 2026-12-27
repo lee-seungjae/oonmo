@@ -277,7 +277,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
                 RevealHeading(anchor);
                 break;
             default:
-                status = "웹 주소, 수신자 한 명만 지정한 mailto:, .md 상대 경로 또는 #앵커만 열 수 있습니다.";
+                status = "웹 주소, 수신자 한 명만 지정한 mailto:, .md·.markdown 상대 경로 또는 #앵커만 열 수 있습니다.";
                 break;
         }
     });

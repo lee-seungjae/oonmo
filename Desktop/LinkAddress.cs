@@ -22,8 +22,8 @@ internal readonly record struct LinkAddress(Uri? Web = null, Uri? Mail = null, s
         // 디코딩한 뒤에도 절대 경로, 네트워크 경로와 다른 URI 스킴은 허용하지 않는다.
         if (address.Contains('?')) return null;
         string path = Uri.UnescapeDataString(address).Replace('\\', '/');
-        if (path.StartsWith('/') || path.Contains(':') || path.Any(char.IsControl) ||
-            !path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return null;
+        if (path.StartsWith('/') || path.Contains(':') || path.Any(char.IsControl) || !DocumentFile.IsMarkdown(path))
+            return null;
         return new(RelativePath: path, Anchor: anchor);
     }
 }

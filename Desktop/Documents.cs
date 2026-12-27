@@ -4,6 +4,11 @@ internal sealed record DocumentFile(string Name, Func<Task<Stream>> OpenReadAsyn
     Func<Task<Stream>> OpenWriteAsync, IDisposable? Handle = null, string? LocalPath = null,
     string? ImageDirectory = null) : IDisposable
 {
+    internal static readonly string[] MarkdownPatterns = ["*.md", "*.markdown"];
+
+    internal static bool IsMarkdown(string path) =>
+        MarkdownPatterns.Contains("*" + Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     internal static DocumentFile Local(string path) =>
         new(Path.GetFileName(path), () => Task.FromResult<Stream>(File.OpenRead(path)),
             () => Task.FromResult<Stream>(File.OpenWrite(path)), LocalPath: path);
@@ -28,17 +33,17 @@ internal sealed class DocumentDialogs(MainWindow owner) : IDocumentDialogs
         owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
         {
             Title = multiple ? "이미지 삽입" : "이미지 교체", AllowMultiple = multiple,
-            Owner = owner.Host.Window, FileTypes = { ImageTypes() }
+            Owner = owner.Host.Window, FileTypes = { FileType("이미지", ImageStore.Patterns) }
         });
 
-    private static FilePickerFileType ImageTypes()
+    private static FilePickerFileType FileType(string name, string[] patterns)
     {
-        var type = new FilePickerFileType("이미지");
-        foreach (var pattern in ImageStore.Patterns) type.Patterns.Add(pattern);
+        var type = new FilePickerFileType(name);
+        foreach (var pattern in patterns) type.Patterns.Add(pattern);
         return type;
     }
 
-    private static readonly FilePickerFileType MarkdownFile = new("Markdown") { Patterns = { "*.md", "*.markdown" } };
+    private static readonly FilePickerFileType MarkdownFile = FileType("Markdown", DocumentFile.MarkdownPatterns);
 
     public async Task<DocumentFile?> Open() =>
         DocumentFile.From((await owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
