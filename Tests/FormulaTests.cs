@@ -279,8 +279,29 @@ internal static class FormulaTests
         Eq(surface.Editor.Doc.Text, "앞뒤", "수식 삽입 취소");
         Load("");
         surface.Focus();
-        window.TextInput("/수식");
-        Eq(window.Visible("SlashDisplayMath") && window.Visible("SlashInlineMath"), true, "두 수식 명령 표시");
+        window.TextInput("/");
+        window.KeyDown(PhysicalKey.ArrowUp);
+        float titleLeft = window.Get("SlashImage").FirstChild!.NextSibling!.GetBoundingClientRect().Left;
+        void CheckMathItems()
+        {
+            foreach (var (id, title, syntax) in new[] {
+                ("SlashDisplayMath", "독립 수식", "$$"), ("SlashInlineMath", "인라인 수식", "$") })
+            {
+                var item = window.Get(id);
+                var icon = item.FirstChild!;
+                var label = icon.NextSibling!;
+                var shortcut = label.NextSibling!;
+                Eq((item.IsVisible, icon.TextContent, label.TextContent, shortcut.TextContent),
+                    (true, "", title, syntax), $"{title} 내부 식별자 없이 항목명과 문법 표시");
+                var bounds = label.GetBoundingClientRect();
+                Eq(bounds.Left, titleLeft, $"{title} 이름을 다른 항목과 정렬");
+                Eq(icon.FirstChild is { } glyph && glyph.GetBoundingClientRect().Right < bounds.Left &&
+                    bounds.Right < shortcut.GetBoundingClientRect().Left, true, $"{title} 아이콘과 문법 사이에 이름 배치");
+            }
+        }
+        CheckMathItems();
+        window.TextInput("수식");
+        CheckMathItems();
         window.KeyDown(PhysicalKey.Enter);
         dialog = Modal();
         dialog.Fill("SourceBox", @"\sum_{i=1}^n i");
