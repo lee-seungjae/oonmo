@@ -256,9 +256,14 @@ public static partial class Markdown
                 }
                 string raw = Serialize(b, doc.NewLine);
                 if (!raw.Contains('[')) continue;
-                int column = b.Leaf == Kind.Body ? 0 : Prefix.Match(raw).Length;
-                var parsed = ReadParagraph(raw, b.Leaf, column, true, true, default, references);
-                updated = b with { Content = parsed.Content, Lines = parsed.Lines, Source = raw };
+                if (b.Note != null && Footnotes.Definition(raw, out int prefix) != null)
+                    updated = b with { Content = ReadFootnote(raw, prefix, default, references), Source = raw };
+                else
+                {
+                    int column = b.Leaf == Kind.Body ? 0 : Prefix.Match(raw).Length;
+                    var parsed = ReadParagraph(raw, b.Leaf, column, true, true, default, references);
+                    updated = b with { Content = parsed.Content, Lines = parsed.Lines, Source = raw };
+                }
             }
             if (!b.Content.HasReferences && !updated.Content.HasReferences) continue;
             // 같은 문단의 독립된 그림은 메모리의 원본과 상대 경로 기준을 유지한다.

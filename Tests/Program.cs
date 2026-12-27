@@ -47,6 +47,7 @@ Links.Model();
 InlineDestinations.Run();
 ReferenceLinks.Run();
 MarkdownLabels.Model();
+FootnoteTests.Model();
 WordEditing.Model();
 Formatting.Model();
 Deletion.Run();
@@ -109,6 +110,7 @@ RunDesktop((lifetime, window) =>
     FrontmatterTests.Window(lifetime);
     Images.Window(lifetime);
     MarkdownLabels.Window(lifetime);
+    FootnoteTests.Window();
     FileSafety.Window(lifetime);
     ImageResizing.Window(lifetime);
     ImagePlayback.Window(lifetime);

@@ -112,7 +112,8 @@ internal sealed partial class MainWindow
                     box.Children.Add(ActionButton(kind.ToString(), title, () => { Dismiss(); Model.SetStyle(kind); },
                         enabled: kind == Kind.Body || canFormatBlock, picked: Model.Editor.Current.Kind == kind));
                 }
-                box.Children.Add(ActionButton("Mermaid", Model.DiagramAction, () => { Dismiss(); ShowDiagram(); }));
+                box.Children.Add(ActionButton("Mermaid", Model.DiagramAction, () => { Dismiss(); ShowDiagram(); },
+                    enabled: Model.Editor.Current.Note == null));
                 break;
             case "Table": TableTools(box); break;
             case "PropertyMenu": PropertyMenu(box); break;

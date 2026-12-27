@@ -31,13 +31,16 @@ public sealed partial class EditorSurface
 
     private ObjectRun AddLabel(ParagraphBuilder builder, int at, MarkdownLabel label, float width)
     {
+        bool note = label.FootnoteId != null;
+        bool numbered = label.FootnoteNumber > 0;
         var caption = Engine.CreateLayout(label.Caption, new ParagraphStyle
         {
-            TextStyle = new() { FontFamilies = Fonts, FontSize = 13, Color = LabelInk },
+            TextStyle = new() { FontFamilies = Fonts, FontSize = numbered ? 12 : note ? 16 : 13,
+                Color = numbered ? LinkInk : note ? BodyInk : LabelInk },
             WhiteSpace = WhiteSpace.Pre
         }, 16384);
-        float w = Math.Min(width, MathF.Ceiling(caption.Width) + 16);
-        builder.AddPlaceholder(new PlaceholderStyle(w, 20, PlaceholderAlignment.Baseline, 16));
+        float w = Math.Min(width, MathF.Ceiling(caption.Width) + (note ? 2 : 16));
+        builder.AddPlaceholder(new PlaceholderStyle(w, 20, PlaceholderAlignment.Baseline, numbered ? 19 : 16));
         return new(at, Caption: caption);
     }
 
@@ -59,6 +62,13 @@ public sealed partial class EditorSurface
             bool selected = Editor.Start <= at && at < Editor.End;
             if (run.Caption is { } caption)
             {
+                if (row.Block.Content.Styles[run.Offset].Label?.FootnoteId != null)
+                {
+                    if (selected) Fill(rect, SelectionColor);
+                    using (Clip(rect))
+                        caption.Paint(dc, new Point(rect.X + 1, MathF.Round(rect.Center.Y - caption.Height / 2)));
+                    continue;
+                }
                 Round(rect, 5, selected ? SelectedLabelFill : LabelFill);
                 using (Clip(rect))
                     caption.Paint(dc, new Point(rect.X + 8, MathF.Round(rect.Center.Y - caption.Height / 2)),

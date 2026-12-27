@@ -278,6 +278,12 @@ public static partial class Markdown
                 i = link.End;
                 continue;
             }
+            else if (c == '[' && !inAlt && !parent.HasLinkSyntax && Footnotes.At(text, i) is { } note)
+            {
+                Add(note.AsRich(parent));
+                i += note.Raw.Length;
+                continue;
+            }
             value.Append(c);
             styles.Add(parent);
             i++;

@@ -101,6 +101,8 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         get
         {
             if (Editor.SelectedImage != null) return "이미지 선택";
+            if (Editor.SelectedLabel?.FootnoteId is { } id) return $"각주 [^{id}] 선택";
+            if (Editor.Current.Note is { } note) return $"각주 [^{note.Id}]";
             if (Editor.SelectedLabel is { } label) return label.IsDefinition ? "참조 정의 선택" : "주석 선택";
             var text = Editor.HasSelection ? Editor.Doc.Text[Editor.Start..Editor.End] : Editor.Doc.Text;
             return (text.Length - text.Count(c => c is '\n' or '\uFFFC')).ToString("N0") + (Editor.HasSelection ? "자 선택" : "자");
@@ -185,6 +187,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         Kind.Code => "코드 블록",
         Kind.Rule => "구분선",
         Kind.Definition => "참조 정의",
+        Kind.Footnote => "각주",
         Kind.Summary => "접기 제목",
         _ => "인용문"
     };

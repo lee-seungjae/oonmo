@@ -41,7 +41,7 @@ public static partial class Markdown
         Read(raw, new ImageOffsets(paths));
         var result = new StringBuilder();
         int index = 0, cursor = 0;
-        for (int i = 0; i < blocks.Count; i++)
+        foreach (int i in original.SourceIndices)
         {
             foreach (var (at, before) in original.Blocks[i].Content.Images())
             {
@@ -58,7 +58,7 @@ public static partial class Markdown
             }
         }
         if (index != paths.Count) throw new InvalidDataException("원문의 이미지 수가 달라졌습니다.");
-        return written with { Verbatim = result.Append(raw, cursor, raw.Length - cursor).ToString() };
+        return written with { SourceOrder = original.SourceOrder, Verbatim = result.Append(raw, cursor, raw.Length - cursor).ToString() };
     }
 
     private static string HtmlPath(string raw, int start, string target)

@@ -7,6 +7,9 @@ public sealed partial class EditorSurface
     private static Color C(string hex) => Color.Parse("#" + hex);
     private static readonly Color InkColor = C("202D31"), Accent = C("127669"),
         Border = C("E1E7E5"), Paper = C("FFFFFF"), MatchColor = C("FFE6A1"), SelectionColor = C("BCE6DA");
+    // 운영체제에 따라 ↩가 컬러 이모지로 대체되지 않게 한다.
+    private static readonly AwAUI.Svg.SvgDocument ReturnArrow = AwAUI.Svg.SvgDocument.Parse(
+        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M5.5 5L2 8.5L5.5 12M2 8.5H10Q14 8.5 14 4.5V3" stroke="#0969DA" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>""");
     private DrawingContext dc = null!;
     private void Fill(Rect rect, Color color) => dc.FillRect(rect, color);
     private void Round(Rect box, float radius, Color color) => dc.FillRoundRect(new(box, radius), color);
@@ -113,10 +116,32 @@ public sealed partial class EditorSurface
                 for (int i = 0; i < rows.Count; i++)
                 {
                     var row = rows[i];
+                    if (row.Block.Note is { } note && row.OuterBottom > viewport.Top && row.Y - 46 < viewport.Bottom)
+                    {
+                        if (note.Number == 1)
+                        {
+                            Fill(new(row.X - 36, row.Y - 43, row.Width + 36, 1), HeadingRule);
+                            Label("Footnotes", row.X - 36, row.Y - 21, 14, MutedInk, bold: true);
+                        }
+                        if (note.Number == 0)
+                        {
+                            using (Clip(new(row.X, row.Y - 21, row.Width, 21)))
+                                Label($"[^{note.Id}]:", row.X, row.Y - 11, 14, MutedInk);
+                        }
+                        else Label($"{note.Number}.", row.X - 18, row.MarkerY, 14, MutedInk, rightLimit: row.X - 6);
+                    }
                     if (row.OuterBottom <= viewport.Top || row.OuterTop >= viewport.Bottom) continue;
                     if (Editor.SourceMode) DrawLineNumber(i, row);
                     if (row.TableClip is not { } bounds) DrawRow(row);
                     else using (Clip(bounds)) DrawRow(row);
+                }
+                for (int i = 0; i < noteReturns.Count; i++)
+                {
+                    var bounds = FootnoteReturnBounds(i);
+                    if (!bounds.Intersects(viewport)) continue;
+                    ReturnArrow.Draw(dc, new Rect(bounds.X + 2, bounds.Center.Y - 7, 15, 15));
+                    int occurrence = noteReturns[i].Index + 1;
+                    if (occurrence > 1) Label(occurrence.ToString(), bounds.X + 17, bounds.Center.Y - 4, 10, LinkInk);
                 }
                 foreach (int i in codePanels) DrawCopyButton(i);
                 foreach (var (slot, width) in svgWidths) RedrawSvg(slot, width);

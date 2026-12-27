@@ -220,7 +220,10 @@ public static partial class Markdown
             foreach (var block in destination.Blocks)
                 if (block.Leaf == Kind.Definition) AddDefinition(block.DefinitionText, references ??= new());
         if (references?.Targets.Count == 0) references = null;
-        return ReadBlocks(source, images, document, fenceEnds, references, collect: false);
+        var parsed = ReadBlocks(source, images, document, fenceEnds, references, collect: false);
+        if (!document || !source.Contains("[^", StringComparison.Ordinal)) return parsed;
+        var arranged = Footnotes.Arrange(parsed, out var order);
+        return order.IsEmpty ? arranged : arranged with { SourceOrder = order, Verbatim = source };
     }
 
     private static Block ReadParagraph(string sourceText, Kind kind, int column, bool paragraph,
@@ -258,6 +261,24 @@ public static partial class Markdown
         {
             Lines = sourceMap != null && !setext && original != null ? sourceMap.Finish(content.Length) : []
         };
+    }
+
+    private static Rich ReadFootnote(string raw, int prefix, ImageOffsets offsets, ReferenceTable? references)
+    {
+        var text = new StringBuilder();
+        var styles = ImmutableArray.CreateBuilder<Ink>();
+        foreach (Match match in Lines.Matches(raw))
+        {
+            if (match.Length == 0) break;
+            if (match.Index != 0) { text.Append('\n'); styles.Add(default); }
+            string line = match.Groups[1].Value;
+            int skip = match.Index == 0 ? prefix : line.Length - line.AsSpan().TrimStart(" \t").Length;
+            var part = Parse(line[skip..].TrimEnd(' ', '\t'), default, 0, offsets.At(match.Index + skip),
+                references: references);
+            text.Append(part.Text);
+            styles.AddRange(part.Styles);
+        }
+        return new(text.ToString(), styles.ToImmutable());
     }
 
     private static Document ReadBlocks(string source, ImageOffsets images, bool document, List<int>? fenceEnds,
@@ -463,7 +484,25 @@ public static partial class Markdown
                 }
                 var fence = Fence.Match(head);
                 Block block;
-                if (indented)
+                if (!taskLine && !indented && Footnotes.Definition(head, out int prefix) is { } id)
+                {
+                    // 바로 이어지는 일반 줄은 들여쓰기가 없어도 각주에 속한다.
+                    // 빈 줄을 넘는 후속 문단은 네 칸 들여쓴 경우에만 포함한다.
+                    while (i + 1 < end)
+                    {
+                        int next = i + 1;
+                        while (next < end && lines[next].Blank) next++;
+                        if (next == end || !lines[next].Indented && (next != i + 1 ||
+                            Interrupts(Raw(next), inParagraph: true)))
+                            break;
+                        i = next;
+                    }
+                    string raw = Original(start, i);
+                    var offsets = images.Enabled ? images.ForLines(lines, start, i) : default;
+                    var content = collect ? Rich.Plain("") : ReadFootnote(raw, prefix, offsets, references);
+                    block = new(Kind.Footnote, content, "", raw) { Note = new(id) };
+                }
+                else if (indented)
                 {
                     // 중간의 빈 줄만 코드에 넣고 마지막 빈 줄은 다음 블록과의 간격으로 남긴다.
                     for (int next = i + 1; next < end; next++)
@@ -1025,6 +1064,7 @@ public static partial class Markdown
         }
         return new Document(blocks.ToImmutable(), doc.NewLine, doc.Preamble)
         {
+            SourceOrder = doc.SourceOrder,
             Verbatim = raw == null ? null : output.Append(raw, cursor, raw.Length - cursor).ToString()
         };
     }
@@ -1183,6 +1223,7 @@ public static partial class Markdown
     // 여러 줄에 걸친 서식이 있어도 블록의 시작은 첫 줄에서 판정한다.
     internal static bool NeedsParagraphGap(Block left, Block right)
     {
+        if (left.Note != null && right.Note == null) return true;
         if (left.Kind == Kind.Summary && right.Path.Shared() >= left.Path.Length) return true;
         if (left.Path.LastIndexOfKind(ContainerKind.Details) >= right.Path.Shared())
             return left.Source == null || right.Source == null;
@@ -1190,7 +1231,7 @@ public static partial class Markdown
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
         // 줄 첫머리에서 시작한 주석은 닫는 기호가 나온 줄에서 블록도 끝난다.
         if (left.Leaf == Kind.Body && left.Length > 0 &&
-            left.Content.Styles[0] is { Label.IsDefinition: false, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
+            left.Content.Styles[0] is { Label: { IsDefinition: false, FootnoteId: null }, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
             return false;
         // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.
         if (right.Leaf == Kind.Definition && right.Path.Shared() == right.Path.Length &&
@@ -1265,6 +1306,20 @@ public static partial class Markdown
             };
         }
         if (b.Source is { } source) return source;
+        if (b.Note is { } note)
+        {
+            var value = new StringBuilder($"[^{note.Id}]: ");
+            int lastText = b.Text.AsSpan().TrimEnd('\n').Length;
+            foreach (var range in b.Text.AsSpan().Split('\n'))
+            {
+                // 맨 뒤의 빈 줄은 각주 바깥의 문단 간격으로 읽히지 않게 한다.
+                if (range.Start.Value > lastText) { value.Append("<br>"); continue; }
+                if (range.Start.Value > 0) value.Append(nl).Append("    ");
+                var (startAt, length) = range.GetOffsetAndLength(b.Length);
+                WriteInline(value, b.Content.Slice(startAt, length), nl, b);
+            }
+            return value.ToString();
+        }
         if (b.Leaf == Kind.Definition) return b.DefinitionText.ReplaceLineEndings(nl);
         if (b.Leaf == Kind.Code)
         {

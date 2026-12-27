@@ -133,7 +133,7 @@ static class ReferenceLinks
         modes.SetSourceMode(false);
         Eq(modes.Doc.Blocks[0].Content.Styles[0].Link, "b", "소스 모드에서 정의를 수정하면 링크에 반영");
         Eq(modes.Doc.Blocks[0].Content.Images().Single().Image.Target, "b", "소스 모드에서 정의를 수정하면 그림에도 반영");
-        Eq(Markdown.ReadFile("본문[^1]\n\n[^1]: 설명").Text, "본문[^1]\n[^1]: 설명", "각주를 참조 링크로 읽지 않음");
+        Eq(Markdown.ReadFile("본문[^1]\n\n[^1]: 설명").Blocks[0].Content.Styles[^1].Link, null, "각주를 참조 링크로 읽지 않음");
         Eq(Markdown.ReadFile("[없음][정의]").Text, "[없음][정의]", "정의가 없으면 일반 글자");
         Eq(Markdown.ReadFile("[foo](url)\n\n[foo]: /uri").Blocks[0].Content.Styles[0].Link, "url", "직접 쓴 링크 우선");
         var only = new Editor(Markdown.ReadFile("[foo]: /uri"));

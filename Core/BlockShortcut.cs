@@ -6,7 +6,7 @@ public sealed partial class Editor
     public BlockShortcut? BeginBlockShortcut()
     {
         if (SourceMode || HasSelection || Composition != null || Caret != Doc.Start(Row) ||
-            Current.Leaf is Kind.Cell or Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary || Style.Has(Mark.Code)) return null;
+            Current.Leaf is Kind.Cell or Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary or Kind.Footnote || Style.Has(Mark.Code)) return null;
         EndTyping();
         return new(this);
     }

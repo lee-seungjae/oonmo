@@ -294,6 +294,23 @@ public sealed partial class EditorSurface
         Focus();
         ime.Finish();
         preferredX = null;
+        if (ReturnAt(point) is int target)
+        {
+            Editor.Move(target);
+            e.PreventDefault();
+            return;
+        }
+        if (CommandModifier(e.Modifiers) && ObjectAt(point) is int reference)
+        {
+            var (referenceRow, at) = Editor.Doc.Locate(reference);
+            if (Editor.Doc.Blocks[referenceRow].Content.Styles[at].Label is { FootnoteNumber: > 0 } label &&
+                rows.FirstOrDefault(row => row.Block.Note?.Number == label.FootnoteNumber) is { } definition)
+            {
+                Editor.Move(definition.Start);
+                e.PreventDefault();
+                return;
+            }
+        }
         if (e.Modifiers == KeyModifiers.None && BeginResize(point))
         {
             pressedPointer = e.PointerId;
@@ -416,7 +433,7 @@ public sealed partial class EditorSurface
         var link = LinkAt(point);
         ShowLinkHint(link);
         bool hand = link != null && CommandModifier(modifiers) || TaskAt(point) != null || DetailsOptionAt(point) != null ||
-            FigureAt(point) != null || ObjectAt(point) != null;
+            FigureAt(point) != null || ObjectAt(point) != null || ReturnAt(point) != null;
         Cursor = hand ? handCursor : textCursor;
     }
 

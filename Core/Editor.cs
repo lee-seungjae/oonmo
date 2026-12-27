@@ -155,6 +155,21 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
             return doc.Start(i) + Math.Min(at, next.Length);
         }
+        return ArrangeNotes(state with { Doc = doc, Anchor = Map(state.Anchor), Caret = Map(state.Caret),
+            TableOrigin = state.TableOrigin is { } origin ? Map(origin) : null });
+    }
+
+    private static State ArrangeNotes(State state)
+    {
+        var before = state.Doc;
+        if (before.IsSource || before.Verbatim != null) return state;
+        var doc = Footnotes.Arrange(before, out var order);
+        if (order.IsEmpty) return state with { Doc = doc };
+        int Map(int pos)
+        {
+            var (index, offset) = before.Locate(pos);
+            return doc.Start(order[index]) + offset;
+        }
         return state with { Doc = doc, Anchor = Map(state.Anchor), Caret = Map(state.Caret),
             TableOrigin = state.TableOrigin is { } origin ? Map(origin) : null };
     }
@@ -194,9 +209,36 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         return changed == null ? text : new string(changed);
     }
 
+    public bool CanInsertFootnote => !SourceMode && !HasSelection &&
+        Current.Kind is not (Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary or Kind.Footnote) &&
+        !Style.HasLinkSyntax && !Style.Has(Mark.Code);
+
+    public void InsertFootnote()
+    {
+        if (!CanInsertFootnote || Composition != null) return;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var block in Doc.Blocks)
+        {
+            if (block.Note != null) names.Add(block.Note.Id);
+            foreach (var (_, label) in Footnotes.References(block)) names.Add(label.FootnoteId!);
+        }
+        int number = 1;
+        while (names.Contains(number.ToString(CultureInfo.InvariantCulture))) number++;
+        string id = number.ToString(CultureInfo.InvariantCulture);
+        var (i, at) = Doc.Locate(Caret);
+        var blocks = Doc.Blocks.ToBuilder();
+        var body = blocks[i].Content;
+        blocks[i] = blocks[i].Edit(body.Slice(0, at) + Footnotes.Reference(id)!.AsRich() + body.Tail(at));
+        string trailing = blocks[^1].Eol;
+        blocks[^1] = blocks[^1] with { Eol = ParagraphGap };
+        blocks.Add(new(Kind.Footnote, Rich.Plain(""), trailing) { Note = new(id) });
+        var doc = Doc.WithBlocks(blocks.ToImmutable());
+        Apply(new(doc, doc.Text.Length, doc.Text.Length));
+    }
+
     public void ApplyMermaid(string source)
     {
-        if (SourceMode || Current.Kind == Kind.Summary) return;
+        if (SourceMode || Current.Kind is Kind.Summary or Kind.Footnote) return;
         source = CleanInput(source).ReplaceLineEndings("\n");
         var block = Current;
         if (block.IsMermaid)
@@ -303,6 +345,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         if (next == Snapshot) return;
         if (ShouldRefreshReferences(next, editingText)) next = RefreshReferences(next);
+        else if (!ReferenceEquals(next.Doc, Doc)) next = ArrangeNotes(next);
         lastSwitch = null;
         // 직전 입력이 남긴 상태에서 그대로 이어 쓸 때만 첫 글자 직전의 기록을 공유한다.
         // 커서를 옮겼다가 돌아오면 새 상태이고, 조합 미리보기를 걷어 내면 원래 상태다.
@@ -344,6 +387,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var first = Doc.Blocks[i];
         var last = Doc.Blocks[j];
         int count = j - i + 1;
+        if (last.Note != null && i == 0 && a == 0 && j == Doc.Blocks.Count - 1 && b == last.Length)
+            return new(Doc.Change(0, count, new Block(Kind.Body, Rich.Plain(""), last.Eol)), 0, 0);
         // 코드·정의 옆의 빈 본문은 지울 수 있지만 경계만 지워서 앞뒤 블록을 합치지는 않는다.
         if (a == first.Length && b == 0 && j == i + 1)
         {
@@ -459,8 +504,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return new(doc.Change(i, j - i + 1, blank), from, from);
         }
         else if (i < j && !first.IsMermaid && !last.IsMermaid &&
-            (first.Kind is Kind.Code or Kind.Definition or Kind.Summary ||
-                last.Kind is Kind.Code or Kind.Definition or Kind.Summary))
+            (first.Kind is Kind.Code or Kind.Definition or Kind.Summary or Kind.Footnote ||
+                last.Kind is Kind.Code or Kind.Definition or Kind.Summary or Kind.Footnote))
         {
             // 일반 입력도 IME의 선택 교체와 같이 삭제 후 남은 블록에 입력한다.
             // 중간 문서는 화면이나 실행 취소 기록에 따로 노출하지 않는다.
@@ -523,7 +568,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
         var ink = text.Length == 0 || lineBreak || first.Kind is Kind.Code or Kind.Definition or Kind.Summary ? default : Style;
         if (i < j && a == first.Length && ink.Target?.Reference != null) ink = default;
-        string[] lines = lineBreak || first.Kind == Kind.Code ? [text] : text.Split('\n');
+        string[] lines = lineBreak || first.Kind is Kind.Code or Kind.Footnote ? [text] : text.Split('\n');
         for (int k = 0; k < lines.Length; k++)
         {
             var content = Rich.Plain(lines[k], ink);
@@ -670,7 +715,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 block = block.As(Kind.Body);
             }
             // 제목이나 할 일 항목의 일부만 복사하면 붙여넣을 문단의 서식을 유지한다.
-            if ((first == last || block.Leaf == Kind.Definition) && (a != 0 || b != block.Length)) block = block.As(Kind.Body);
+            if ((first == last || block.Leaf is Kind.Definition or Kind.Footnote) && (a != 0 || b != block.Length)) block = block.As(Kind.Body);
             blocks.Add(block with
             {
                 Content = block.Content.Slice(a, b - a), Source = null, Lines = [], Margins = [],
@@ -720,7 +765,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         var paste = Markdown.ReadFragment(text, Doc);
-        if (EmptyBody && paste.Blocks.Any(b => b.Leaf == Kind.Definition))
+        if (EmptyBody && paste.Blocks.Any(b => b.Leaf is Kind.Definition or Kind.Footnote))
         {
             var parsed = Markdown.ReadFile(text);
             Apply(new(parsed, parsed.Text.Length, parsed.Text.Length));
@@ -773,6 +818,13 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (Current.Kind == Kind.Summary && Doc.Locate(Start).Index == Doc.Locate(End).Index)
         {
             Insert(paste.PlainText.ReplaceLineEndings(" "), false);
+            return;
+        }
+        // 각주 안의 여러 문단을 붙여도 같은 정의 안에 남겨 둔다.
+        if (Current.Note != null && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
+            paste.Blocks is not [{ Leaf: Kind.Body, Path.IsEmpty: true }])
+        {
+            Insert(paste.PlainText, false);
             return;
         }
         if (SourceMode || Current is { Leaf: Kind.Definition, IsDefinitionLabel: false } && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
@@ -1027,6 +1079,31 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         // 코드로 서식이 지정된 문자는 블록과 인라인 단축키에 쓰지 않는다.
         if (value.Styles[at - 1].Has(Mark.Code)) return;
         string left = row.Text[..at];
+        bool InCode(int end)
+        {
+            int ticks = 0;
+            for (int j = 0; j < end; j++)
+                if (left[j] == '`' && value.Styles[j].Target == null && !value.Styles[j].Has(Mark.Code)) ticks++;
+            return ticks % 2 != 0;
+        }
+        if (row.Kind == Kind.Body && row.Path.IsEmpty && left == "\uFFFC: " &&
+            value.Styles[0].Label?.FootnoteId is { } name)
+        {
+            var note = new Block(Kind.Footnote, value.Tail(at), row.Eol) { Note = new(name) };
+            int pos = Caret - at;
+            Apply(new(Doc.Change(i, 1, note), pos, pos));
+            return;
+        }
+        if (left.EndsWith(']') && left.LastIndexOf('[') is >= 0 and var noteStart &&
+            (noteStart == 0 || left[noteStart - 1] is not ('!' or '\\')) && Footnotes.At(left, noteStart) is { } label &&
+            label.Raw.Length == at - noteStart && !InCode(noteStart) &&
+            !value.Styles.AsSpan(noteStart, at - noteStart).ContainsAnyExcept(default(Ink)))
+        {
+            var updated = row.Edit(value.Slice(0, noteStart) + label.AsRich() + value.Tail(at));
+            int pos = Caret - at + noteStart + 1;
+            Apply(new(Doc.Change(i, 1, updated), pos, pos));
+            return;
+        }
         Kind? kind = left switch
         {
             "# " => Kind.H1,
@@ -1087,10 +1164,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             // 인라인 코드와 마크다운 링크 목적지를 입력하는 도중에는 꺾쇠를 지우지 않는다.
             var before = left.AsSpan(0, start);
             if (before.TrimEnd().EndsWith("](")) return;
-            int ticks = 0;
-            for (int j = 0; j < start; j++)
-                if (before[j] == '`' && value.Styles[j].Target == null && !value.Styles[j].Has(Mark.Code)) ticks++;
-            if (ticks % 2 != 0) return;
+            if (InCode(start)) return;
             var style = value.Styles[start];
             if (style.Target != null || style.Has(Mark.Code) || style.IsObject ||
                 value.Styles.AsSpan(start, at - start).ContainsAnyExcept(style)) return;
@@ -1126,16 +1200,26 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         get
         {
             if (SourceMode) return false;
-            if (!HasSelection) return Current.Kind is not (Kind.Task or Kind.Summary);
+            if (!HasSelection) return Current.Kind is not (Kind.Task or Kind.Summary or Kind.Footnote);
             int first = Doc.Locate(Start).Index, last = Doc.Locate(End - 1).Index;
             for (int i = first; i <= last; i++)
-                if (Doc.Blocks[i].Kind is Kind.Task or Kind.Summary) return false;
+                if (Doc.Blocks[i].Kind is Kind.Task or Kind.Summary or Kind.Footnote) return false;
             return true;
         }
     }
 
-    public bool CanEditLink => !SourceMode && Current.Kind is not (Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary) &&
-        !Doc.Text.AsSpan(Start, End - Start).Contains('\n');
+    public bool CanEditLink
+    {
+        get
+        {
+            if (SourceMode || Current.Kind is Kind.Code or Kind.Rule or Kind.Definition or Kind.Summary) return false;
+            var selected = Doc.Text.AsSpan(Start, End - Start);
+            if (selected.Contains('\n')) return false;
+            if (!selected.Contains('\uFFFC')) return true;
+            int at = Doc.Locate(Start).Offset;
+            return !Footnotes.References(Current).Any(r => r.Offset >= at && r.Offset < at + End - Start);
+        }
+    }
 
     public string? CurrentLink => CanEditLink ? LinkRange().Target?.Address : null;
 
@@ -1339,7 +1423,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (kind is >= Kind.H1 and <= Kind.H6 or Kind.Code or Kind.Rule && !CanFormatBlock) return;
         int first = Doc.Locate(Start).Index, last = Doc.Locate(Math.Max(Start, End - 1)).Index;
         var selected = Doc.Blocks.GetRange(first, last - first + 1);
-        if (kind is Kind.Cell or Kind.Definition or Kind.Summary || selected.Any(b => b.Kind == Kind.Summary)) return;
+        if (kind is Kind.Cell or Kind.Definition or Kind.Summary or Kind.Footnote ||
+            selected.Any(b => b.Kind is Kind.Summary or Kind.Footnote)) return;
         if (kind == Kind.Body && selected.All(b => b.Kind == Kind.Quote ||
             b is { Leaf: Kind.Definition, Quoted: true, IsList: false })) { ToggleQuote(); return; }
         bool Keep(Block block) => block.Cell != null || block.Kind == kind || block.Leaf == Kind.Definition ||
@@ -1479,6 +1564,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         if (SourceMode) { Insert(Doc.NewLine, false); return; }
         var row = Current;
+        if (row.Note != null && !after) { Apply(Replace("\n", lineBreak: true)); return; }
         if (EnterDetails(after, lineBreak)) return;
         if (lineBreak && Doc.Blocks[Doc.Locate(Start).Index].Kind == Kind.Summary) lineBreak = false;
         if (row.Cell != null && (after || !lineBreak))
@@ -1571,10 +1657,19 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (row, offset) = Doc.Locate(Caret);
         var current = Doc.Blocks[row];
         int start = Caret - offset;
-        bool labelBlock = current is { Leaf: Kind.Body or Kind.Definition, Length: 1 } && current.Content.Styles[0].Label != null;
+        if (current.Note != null && !HasSelection && backward && offset == 0)
+        {
+            if (current.Length != 0) return;
+            var doc = Doc.Blocks.Count == 1 ? Doc.Change(row, 1, new Block(Kind.Body, Rich.Plain(""), current.Eol))
+                : Doc.Change(row, 1, []);
+            int pos = Math.Min(start, doc.Text.Length);
+            Apply(new(doc, pos, pos));
+            return;
+        }
+        bool labelBlock = current is { Leaf: Kind.Body or Kind.Definition, Length: 1 } && current.Content.Styles[0].Label is { FootnoteId: null };
         bool deleteLabel = labelBlock && !HasSelection && (backward ? offset == current.Length : offset == 0);
         if (deleteLabel || current.IsMermaid && !HasSelection ||
-            (current.IsMermaid || current.IsImageParagraph || labelBlock || current.Leaf == Kind.Definition) && Start == start && End == start + current.Length)
+            (current.IsMermaid || current.IsImageParagraph || labelBlock || current.Leaf is Kind.Definition or Kind.Footnote) && Start == start && End == start + current.Length)
         {
             if (!deleteLabel && !HasSelection && current.Length > 0)
             {

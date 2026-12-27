@@ -36,11 +36,11 @@ public static class RecoveryFormat
     internal sealed record Paragraph(Kind Kind, string Text, Run[] Runs, string Eol, string? Source, string Language,
         ImmutableArray<SourceLine> Lines, string? UnclosedFence, bool OriginalTightStart,
         ImmutableArray<PathStep> Path, ImmutableArray<string> Margins, string? OriginalPrefix,
-        string? Divider, string? Extra, bool IndentedCode = false);
+        string? Divider, string? Extra, bool IndentedCode = false, string? FootnoteId = null);
     // 이전 복구본은 정의 원문을 편집 블록 사이에 따로 기록했다.
     internal sealed record DefinitionGap(int Before, string Raw, int ItemDepth = 0, bool Placeholder = false);
     internal sealed record Body(string NewLine, string Preamble, Paragraph[] Blocks,
-        Picture?[]? SourceImages = null, string? Verbatim = null, DefinitionGap[]? Definitions = null);
+        Picture?[]? SourceImages = null, string? Verbatim = null, DefinitionGap[]? Definitions = null, int[]? SourceOrder = null);
 
     public static void Write(ZipArchive archive, Document document)
     {
@@ -74,10 +74,11 @@ public static class RecoveryFormat
                 r.Style.Label?.Raw)).ToArray(),
             b.Eol, b.Source, b.Language,
             b.Lines, b.UnclosedFence, b.OriginalTightStart, b.Path, b.Margins, b.OriginalPrefix,
-            b.Divider, b.Extra, b.IndentedCode)).ToArray();
+            b.Divider, b.Extra, b.IndentedCode, b.Note?.Id)).ToArray();
         var assets = document.IsSource ? document.SourceImages.Select(SaveImage).ToArray() : null;
         using var output = archive.CreateEntry("document.json", CompressionLevel.Fastest).Open();
-        var body = new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim);
+        var body = new Body(document.NewLine, document.Preamble, blocks, assets, document.Verbatim,
+            SourceOrder: document.SourceOrder.IsEmpty ? null : document.SourceOrder.ToArray());
         JsonSerializer.Serialize(output, body, CoreJson.Default.Body);
     }
 
@@ -177,6 +178,7 @@ public static class RecoveryFormat
                         null => null,
                         _ when r.Image != null => throw new InvalidDataException(),
                         { } markup when b.Kind == Kind.Definition && Markdown.IsDefinition(markup) => Markdown.DefinitionLabel(markup),
+                        { } markup when Footnotes.At(markup, 0) is { } note && note.Raw == markup => note,
                         { } markup when markup.StartsWith("<!--", StringComparison.Ordinal) && markup.Length >= 7 &&
                             markup.IndexOf("-->", 4, StringComparison.Ordinal) == markup.Length - 3 => new(markup),
                         _ => throw new InvalidDataException()
@@ -200,9 +202,12 @@ public static class RecoveryFormat
             var content = new Rich(b.Text, styles.MoveToImmutable());
             if (b.Kind == Kind.Definition && !content.HasObjects && b.Source is { } rawDefinition && Markdown.IsDefinition(rawDefinition))
                 content = Markdown.DefinitionLabel(rawDefinition).AsRich();
+            if ((b.Kind == Kind.Footnote) != (b.FootnoteId != null) ||
+                b.FootnoteId != null && Footnotes.Reference(b.FootnoteId) == null) throw new InvalidDataException();
             blocks.Add(new Block(b.Kind, content, b.Eol, b.Source,
                 b.Language)
             {
+                Note = b.FootnoteId == null ? null : new(b.FootnoteId),
                 Path = b.Path, Lines = b.Lines, UnclosedFence = b.UnclosedFence, IndentedCode = b.IndentedCode,
                 OriginalTightStart = b.OriginalTightStart, OriginalPrefix = b.OriginalPrefix,
                 Margins = b.Margins, Divider = b.Divider, Extra = b.Extra
@@ -230,6 +235,13 @@ public static class RecoveryFormat
             return document with { SourceImages = assets };
         }
         if (body.Definitions is { Length: > 0 }) document = Markdown.RefreshReferences(document);
+        document = Footnotes.Arrange(document, out _);
+        if (body.SourceOrder is { } order)
+        {
+            if (body.Verbatim == null || !order.Order().SequenceEqual(Enumerable.Range(0, document.Blocks.Count)))
+                throw new InvalidDataException();
+            document = document with { SourceOrder = [.. order] };
+        }
         return legacy ? Markdown.WithOriginalPrefixes(document) : document with { Verbatim = body.Verbatim };
     }
 

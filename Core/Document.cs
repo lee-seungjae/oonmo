@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Oonmo;
 
-public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition, Summary }
+public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition, Summary, Footnote }
 [Flags]
 public enum Mark
 {
@@ -160,6 +160,7 @@ public sealed record DocumentImage(string Alt, string Target)
 // Eol에는 다음 블록까지의 줄바꿈과 빈 줄이 모두 들어 있다.
 public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source = null, string Language = "")
 {
+    public Footnote? Note { get; init; }
     public ImmutableArray<PathStep> Path { get; init; } = [];
     internal ImmutableArray<SourceLine> Lines { get; init; } = [];
     internal string? UnclosedFence { get; init; }
@@ -301,11 +302,15 @@ public sealed record Document
     internal ImmutableArray<DocumentImage> SourceImages { get; init; }
     public bool IsSource => !SourceImages.IsDefault;
     internal string? Verbatim { get; init; }
+    // 편집 전 원문에만 필요하다. 원문 순서로 순회할 때 사용할 본문 블록 번호다.
+    internal ImmutableArray<int> SourceOrder { get; init; } = [];
+    internal IEnumerable<int> SourceIndices => SourceOrder.IsEmpty
+        ? Enumerable.Range(0, Blocks.Count) : SourceOrder;
 
     internal Document WithBlocks(ImmutableList<Block> blocks) => new(blocks, NewLine, Preamble);
 
     public Document WithImageBindings(ImmutableList<Block> blocks) =>
-        new(blocks, NewLine, Preamble, true) { Verbatim = Verbatim };
+        new(blocks, NewLine, Preamble, true) { Verbatim = Verbatim, SourceOrder = SourceOrder };
     public string Text { get; }
 
     public Document(ImmutableList<Block> blocks, string newLine, string preamble = "")
@@ -327,7 +332,8 @@ public sealed record Document
     internal bool StartsInline { get; init; }
     internal bool EndsInline { get; init; }
     public string PlainText => string.Concat(Blocks.Select((block, i) =>
-        (i == 0 ? "" : block.Cell is { Column: > 0 } ? "\t" : "\n") + block.Content.PlainText));
+        (i == 0 ? "" : block.Cell is { Column: > 0 } ? "\t" : "\n") +
+        (block.Note is { } note ? $"[^{note.Id}]: " : "") + block.Content.PlainText));
     public int Start(int index) => Blocks.Take(index).Sum(b => b.Length + 1);
 
     // GitHub처럼 서식 기호와 링크 주소를 제외한 제목의 표시 글자로 앵커를 만든다.

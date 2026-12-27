@@ -46,7 +46,19 @@ public sealed partial class Editor
         if (source == state.Doc.IsSource) return state;
         var view = ViewOf(state.Doc);
         int Map(int pos) => view.Map(pos, source, state.Anchor != state.Caret && pos == Math.Max(state.Anchor, state.Caret));
-        return Selection(source ? view.Source : view.Body, Map(state.Anchor), Map(state.Caret));
+        var target = source ? view.Source : view.Body;
+        if (state.Anchor != state.Caret && !view.Body.SourceOrder.IsEmpty)
+        {
+            if (Math.Min(state.Anchor, state.Caret) == 0 && Math.Max(state.Anchor, state.Caret) == state.Doc.Text.Length)
+                return state.Anchor == 0 ? Selection(target, 0, target.Text.Length) : Selection(target, target.Text.Length, 0);
+            // 재배치된 정의를 건너뛴 선택은 다른 모드에서 한 구간으로 나타낼 수 없다.
+            // 선택하지 않은 내용을 덮어쓰지 않도록 캐럿만 옮긴다. 바로 왕복하면 원래 선택을 복원한다.
+            int anchor = Map(state.Anchor), caret = Map(state.Caret);
+            if (!view.Contiguous(source ? state.Anchor : anchor, source ? state.Caret : caret))
+                return Selection(target, caret, caret);
+            return Selection(target, anchor, caret);
+        }
+        return Selection(target, Map(state.Anchor), Map(state.Caret));
     }
 
     // 화면의 UTF-16 위치는 개행 한 칸으로 통일하되 각 줄에 실제 줄 끝을 보관한다.
@@ -139,18 +151,41 @@ public sealed partial class Editor
         public Document Body => body;
         public Document Source => source;
         private int[]? positions;
+        // 위치 배열은 항상 원문 순서로 유지한다. 이동한 블록의 시작 위치만 따로 대응시킨다.
+        private int[]? bySource, byBody;
+
+        public bool Contiguous(int anchor, int caret)
+        {
+            if (byBody == null) return true;
+            int first = body.Locate(Math.Min(anchor, caret)).Index;
+            int last = body.Locate(Math.Max(anchor, caret)).Index;
+            for (int i = first; i < last; i++)
+                if (byBody[i] + body.Blocks[i].Length + 1 != byBody[i + 1]) return false;
+            return true;
+        }
 
         public int Map(int offset, bool toSource, bool selectionEnd = false)
         {
             positions ??= Align();
             if (toSource)
             {
-                if (selectionEnd && offset > 0 && body.Text[offset - 1] is not ('\n' or '\uFFFC'))
-                    return Math.Min(positions[offset], positions[offset - 1] + 1);
+                bool trim = selectionEnd && offset > 0 && body.Text[offset - 1] is not ('\n' or '\uFFFC');
+                if (byBody != null)
+                {
+                    var (row, column) = body.Locate(offset);
+                    offset = byBody[row] + column;
+                }
+                if (trim) return Math.Min(positions[offset], positions[offset - 1] + 1);
                 return positions[offset];
             }
             int found = Array.BinarySearch(positions, offset);
             int pos = found < 0 ? Math.Min(~found, body.Text.Length) : found;
+            if (bySource != null)
+            {
+                int row = Array.BinarySearch(bySource, pos);
+                if (row < 0) row = ~row - 1;
+                pos = body.Start(body.SourceOrder[row]) + pos - bySource[row];
+            }
             var (index, at) = body.Locate(pos);
             var block = body.Blocks[index];
             if (!block.IsMermaid || at == 0 || at == block.Length) return pos;
@@ -163,8 +198,15 @@ public sealed partial class Editor
             var map = new int[body.Text.Length + 1];
             string raw = source.Text;
             int pos = 0, at = Math.Min(raw.Length, body.Preamble.ReplaceLineEndings("\n").Length);
-            for (int i = 0; i < body.Blocks.Count; i++)
+            if (!body.SourceOrder.IsEmpty)
             {
+                byBody = new int[body.Blocks.Count];
+                bySource = new int[body.Blocks.Count];
+            }
+            int sourceRow = 0;
+            foreach (int i in body.SourceIndices)
+            {
+                if (byBody != null) byBody[i] = bySource![sourceRow++] = pos;
                 var block = body.Blocks[i];
                 if (block.AlertStart is { } alert)
                 {
@@ -179,6 +221,12 @@ public sealed partial class Editor
                 }
                 // 문단 사이의 빈 줄 다음에 언어 이름이 있는 펜스가 와도 코드 본문부터 찾는다.
                 while (at < raw.Length && raw[at] == '\n') at++;
+                if (block.Note is { } note)
+                {
+                    int marker = raw.IndexOf($"[^{note.Id}]:", at, StringComparison.Ordinal);
+                    if (marker >= 0) at = marker + note.Id.Length + 4;
+                    while (at < raw.Length && raw[at] is ' ' or '\t') at++;
+                }
                 string margin = block.Margins.IsEmpty ? "" : block.Margins[0];
                 // 글머리나 인용 기호만 쓰인 줄에는 본문의 캐럿 위치가 없다.
                 if (margin.AsSpan().IndexOfAny('\r', '\n') >= 0)

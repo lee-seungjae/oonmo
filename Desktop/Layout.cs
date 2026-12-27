@@ -245,7 +245,7 @@ public sealed partial class EditorSurface
     private static float SizeFor(Block b) => b.Kind switch
     {
         Kind.H1 => 32, Kind.H2 => 24, Kind.H3 => 20,
-        Kind.H5 => 14, Kind.H6 or Kind.Code => 13.6f,
+        Kind.H5 => 14, Kind.H6 or Kind.Code or Kind.Footnote => 13.6f,
         _ => 16
     };
 
@@ -266,7 +266,7 @@ public sealed partial class EditorSurface
             LineHeight = inline ? LineHeight.Multiple(IsHeading(b) ? 1.25f : 1.5f) : null,
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
-            Color = ink.Link != null ? LinkInk : b.Kind is Kind.H6 or Kind.Definition ||
+            Color = ink.Link != null ? LinkInk : b.Kind is Kind.H6 or Kind.Definition or Kind.Footnote ||
                 b.Quoted && (b.Alert == null || b.Path.Skip(1).Any(s => s.Kind == ContainerKind.Quote)) ? MutedInk : BodyInk,
             Decoration = (ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
                 (ink.Has(Mark.Underline) || ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None)
@@ -394,6 +394,32 @@ public sealed partial class EditorSurface
         return 16;
     }
 
+    // 복귀 링크는 본문 글자 수와 선택 범위에 포함하지 않는다. 긴 목록은 다음 줄에 이어 그린다.
+    private readonly List<(Rect Box, int Target, int Index)> noteReturns = [];
+
+    private float LayoutReturns(Row row, Footnote note)
+    {
+        var end = row.Caret(row.Start + row.Block.Length);
+        float x = end.Right + 4, y = end.Center.Y - 10;
+        for (int i = 0; i < note.Returns.Length; i++)
+        {
+            float width = i == 0 ? 23 : 23 + (i + 1).ToString().Length * 7;
+            if (x + width > row.X + row.Width) { x = row.X; y += 21; }
+            noteReturns.Add((new Rect(x, y, width, 20), note.Returns[i], i));
+            x += width;
+        }
+        return Math.Max(row.OuterBottom, y + 20);
+    }
+
+    internal Rect FootnoteReturnBounds(int index) => noteReturns[index].Box.Offset(0, -scroll);
+
+    private int? ReturnAt(Point point)
+    {
+        for (int i = 0; i < noteReturns.Count; i++)
+            if (FootnoteReturnBounds(i).Contains(point)) return noteReturns[i].Target;
+        return null;
+    }
+
     // 다음 화면을 그리기 전에도 IME와 키보드 입력 처리에 최신 줄 배치가 필요하다.
     private void EnsureRows()
     {
@@ -418,6 +444,7 @@ public sealed partial class EditorSurface
         summaries.Clear();
         markers.Clear();
         codePanels.Clear();
+        noteReturns.Clear();
         int pos = 0;
         LayoutFront(x, width, ref y);
         if (Editor.SourceMode) LayoutSource(x, width, ref y);
@@ -436,6 +463,12 @@ public sealed partial class EditorSurface
                 index = table.End - 1;
                 continue;
             }
+            if (block.Note is { } note)
+            {
+                if (note.Number == 1) y += 45;
+                if (note.Number == 0) y += 21;
+                else { left += 36; available -= 36; }
+            }
             var figure = SlotFor(block);
             bool panel = block.Kind == Kind.Code && figure == null;
             if (panel) codePanels.Add(index);
@@ -447,7 +480,7 @@ public sealed partial class EditorSurface
                 panel ? CopyButtonSize : figure != null ? 24 : 0;
             var layout = Layout(block, Math.Max(20, w - reserve));
             rows.Add(new(block, layout, pos, left + indent, y + indent, w, figure));
-            y = rows[^1].OuterBottom;
+            y = block.Note is { Number: > 0 } linked ? LayoutReturns(rows[^1], linked) : rows[^1].OuterBottom;
             pos += block.Length + 1;
         }
         float maximum = Math.Max(0, y + 80 - viewport.Bottom);
