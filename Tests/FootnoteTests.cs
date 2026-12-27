@@ -191,11 +191,54 @@ static class FootnoteTests
         }
     }
 
+    private static void TypedDefinition()
+    {
+        var typed = Type("본문[^a]");
+        typed.Enter();
+        foreach (char c in "[^a]: 설명") typed.Insert(c.ToString());
+        Eq((typed.Current.Kind, typed.Current.Content.PlainText, Numbers(typed.Doc)),
+            (Kind.Body, "[^a]: 설명", "0,0"), "직접 입력한 각주 참조 뒤의 콜론과 공백은 본문에 유지");
+        const string saved = "본문[^a]\n\n[^a]\\: 설명";
+        Eq(Markdown.Write(typed.Doc), saved, "문단 맨 앞의 각주 참조 뒤 콜론 보호");
+        var reopened = Markdown.ReadFile(saved);
+        Eq((reopened.Text, Numbers(reopened)), (typed.Doc.Text, "0,0"), "재열기 후에도 정의를 만들지 않음");
+        typed.SetSourceMode(true);
+        Eq(typed.Doc.Text, saved, "소스 모드에 보호한 콜론 표시");
+        int slash = typed.Doc.Text.IndexOf('\\');
+        typed.Move(slash);
+        typed.Delete(false);
+        typed.SetSourceMode(false);
+        Eq((Numbers(typed.Doc), typed.Doc.Blocks[^1].Note?.Id, typed.Doc.Blocks[^1].Text),
+            ("1", "a", "설명"), "소스 모드에서는 각주 정의 입력 허용");
+
+        foreach (var (first, middle, last) in new[] { ("- ", "- ", "- "), ("1. ", "2. ", "3. ") })
+        {
+            const string definition = "\n\n[^a]: 원래 설명";
+            var list = new Editor(Markdown.ReadFile(first + "앞\n" + last + "뒤" + definition));
+            list.Move(1);
+            list.Enter();
+            foreach (char c in "[^a]: 설명") list.Insert(c.ToString());
+            string md = Markdown.Write(list.Doc);
+            Eq(md, first + "앞\n" + middle + "[^a]\\: 설명\n" + last + "뒤" + definition,
+                "항목 맨 앞에 입력해도 기존 각주와 중복되지 않게 저장");
+            var opened = new Editor(Markdown.ReadFile(md));
+            Eq((opened.Doc.Text, Numbers(opened.Doc), opened.Doc.Blocks.Count(b => b.Note != null)),
+                (list.Doc.Text, "1", 1), "목록을 다시 열어도 같은 이름의 각주 번호와 정의 유지");
+            Eq(opened.ListGapBefore(2), ListGap.Tight, "다음 항목과의 간격 유지");
+            opened.Move(opened.Doc.Start(1) + opened.Doc.Blocks[1].Length);
+            opened.Insert("!");
+            Eq(Markdown.Write(opened.Doc), md.Replace(": 설명", ": 설명!"), "다시 편집해도 콜론 보호와 목록 간격 유지");
+        }
+        Eq(Markdown.Write(Type("[^a]:").Doc), @"[^a]\:", "공백 없이 끝난 콜론도 보호");
+        Eq(Markdown.Write(Type("글[^a]: 설명").Doc), "글[^a]: 설명", "문장 중간의 콜론은 그대로 저장");
+    }
+
     public static void Model()
     {
         AdjacentLinks();
         ImeReplacement();
         NestedDefinitions();
+        TypedDefinition();
         var e = new Editor(Markdown.ReadFile(Raw));
         Eq(e.Doc.Text, "앞\uFFFC 중간\uFFFC 끝\uFFFC\n뒷문단\n첫 각주\n두 번째", "본문과 각주를 첫 참조 순서로 표시");
         Eq(Numbers(e.Doc), "1,2,1", "같은 각주는 이름의 대소문자와 관계없이 같은 번호");
@@ -351,11 +394,6 @@ static class FootnoteTests
         Eq(switched.Doc.Text.EndsWith("[^b]: 두 번째"), true, "본문 수정 후 소스도 같은 각주 순서");
         switched.Undo();
         Eq(Markdown.Write(switched.Doc), "원문" + Raw, "소스에서 본문 수정 취소");
-        var typed = Type("본문[^a]");
-        typed.Enter();
-        foreach (char c in "[^a]: 설명") typed.Insert(c.ToString());
-        Eq(Markdown.Write(typed.Doc), "본문[^a]\n\n[^a]: 설명", "마크다운 직접 입력");
-        Eq(Numbers(typed.Doc), "1", "직접 입력한 참조 연결");
     }
 
     public static void Window()
@@ -404,6 +442,20 @@ static class FootnoteTests
         Eq(surface.Editor.Current.Note?.Number, 1, "인용 안에 있던 각주로 이동");
         Click(surface.FootnoteReturnBounds(0).Center);
         Eq(surface.Editor.Caret, 1, "인용에서 꺼낸 각주의 복귀 링크");
+
+        files.NextOpen = new MemoryFile("목록.md", "- 앞\n- 뒤\n\n[^a]: 원래 설명");
+        window.Model.LoadFixture();
+        surface.Focus();
+        surface.Editor.Move(1);
+        window.KeyDown(PhysicalKey.Enter);
+        window.KeyUp(PhysicalKey.Enter);
+        foreach (char c in "[^a]: 설명") window.TextInput(c.ToString());
+        window.Model.Save();
+        window.Model.LoadFixture();
+        Eq(Markdown.Write(surface.Editor.Doc), "- 앞\n- [^a]\\: 설명\n- 뒤\n\n[^a]: 원래 설명",
+            "목록에서 입력한 각주 참조와 콜론을 저장하고 다시 열기");
+        Click(surface.GetTextBounds(surface.Editor.Doc.Start(1), 1).Center, ctrl);
+        Eq(surface.Editor.Current.Text, "원래 설명", "목록의 각주 번호에서 기존 정의로 이동");
 
         const string unused = "본문에서 인용한 각주입니다.[^a]\n\n[^b]: 나중에 쓸 **설명**입니다.\n\n[^a]: 인용한 설명입니다.";
         files.NextOpen = new MemoryFile("각주.md", unused);

@@ -1452,6 +1452,9 @@ public static partial class Markdown
                 part = part.Insert(hashes.Index, "\\");
             // 강제 줄바꿈 뒤의 본문이나 목록·인용 안의 글자가 새 블록으로 해석되지 않게 한다.
             bool taskLine = output.Length == 0 && block.Kind == Kind.Task;
+            // 줄 맨 앞의 각주 참조는 그대로 연결하고 뒤의 콜론만 정의 문법에서 제외한다.
+            if (!taskLine && kind == Kind.Body && Footnotes.Definition(part, out _) != null)
+                part = part.Insert(part.IndexOf(']') + 1, "\\");
             if (!taskLine && kind is not (>= Kind.H1 and <= Kind.H6) && (Prefix.IsMatch(part) || Rule.IsMatch(part)))
             {
                 int at = Regex.Match(part, @"^ *(?:\d+)?").Length;

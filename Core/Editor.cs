@@ -1247,14 +1247,6 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 }
             }
         }
-        if (row.Kind == Kind.Body && row.Path.IsEmpty && left == "\uFFFC: " &&
-            value.Styles[0].Label?.FootnoteId is { } name)
-        {
-            var note = new Block(Kind.Footnote, Footnotes.ExpandFormulas(value.Tail(at)), row.Eol) { Note = new(name) };
-            int pos = Caret - at;
-            Apply(new(Doc.Change(i, 1, note), pos, pos));
-            return;
-        }
         if (left.EndsWith(']') && left.LastIndexOf('[') is >= 0 and var noteStart &&
             (noteStart == 0 || left[noteStart - 1] is not ('!' or '\\')) && Footnotes.At(left, noteStart) is { } label &&
             label.Raw.Length == at - noteStart && !InCode(noteStart) &&
