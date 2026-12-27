@@ -824,6 +824,92 @@ static class Links
         }
     }
 
+    private static void PasteUrl()
+    {
+        const string raw = "자세한 **안내**를 보세요";
+        var e = new Editor(Markdown.ReadFile(raw));
+        e.Select(6, 4);
+        int changes = 0;
+        e.Changed += () => changes++;
+        e.Paste(Other);
+        var saved = Markdown.Write(e.Doc);
+        Eq((changes, saved), (1, $"자세한 [**안내**]({Other})를 보세요"), "URL 붙여넣기는 표시 글자와 서식을 유지");
+        var reopened = Markdown.ReadFile(saved);
+        Eq((reopened.Text, reopened.Blocks[0].Content.Styles[4].Link), ("자세한 안내를 보세요", Other),
+            "한글 경로와 괄호, 쿼리를 포함한 주소로 다시 열기");
+        e.Undo();
+        Eq((Markdown.Write(e.Doc), e.Anchor, e.Caret, e.CanUndo), (raw, 6, 4, false), "한 번에 취소하고 선택 방향 복원");
+        e.Redo();
+        Eq(Markdown.Write(e.Doc), saved, "URL 붙여넣기 다시 실행");
+
+        foreach (var (source, first, last, expected) in new[]
+        {
+            ("[안내](a.md '제목')", 0, 2, $"[안내]({Address} '제목')"),
+            ("[가나다](a.md)", 1, 2, $"[가](a.md)[나]({Address})[다](a.md)"),
+            ("[가나](a.md)와 [다라](b.md)", 5, 1, $"[가](a.md)[나와 다]({Address})[라](b.md)"),
+            ("[안내][문서]\n\n[문서]: a.md", 0, 2, $"[안내]({Address})\n\n[문서]: a.md"),
+            ("https://old.org", 0, 15, Address),
+            ("www.old.org", 0, 11, Address),
+            ("<https://old.org>", 0, 15, $"<{Address}>"),
+            ("[https://old.org](a.md)", 0, 15, $"[{Address}]({Address})")
+        })
+        {
+            e = new Editor(Markdown.ReadFile(source));
+            e.Select(first, last);
+            e.Paste(Address);
+            Eq(Markdown.Write(e.Doc), expected, "선택한 범위에만 주소 적용 " + source);
+            reopened = Markdown.ReadFile(expected);
+            Eq(reopened.Blocks[0].Content.Styles.Select(s => s.Link).SequenceEqual(
+                e.Current.Content.Styles.Select(s => s.Link)), true, "재열기 후 목적지 일치 " + source);
+            e.Undo();
+            Eq(Markdown.Write(e.Doc), source, "주소 변경 취소 " + source);
+        }
+        foreach (var (source, destination) in new[]
+        {
+            ("<https://old.org>", "https://old.org"), ("https://old.org", "https://old.org"),
+            ("www.old.org", "http://www.old.org")
+        })
+        {
+            e = new Editor(Markdown.ReadFile(source));
+            string visible = e.Doc.Text;
+            int start = visible.IndexOf("old", StringComparison.Ordinal);
+            e.Select(start, start + 3);
+            e.Paste(Address);
+            reopened = Markdown.ReadFile(Markdown.Write(e.Doc));
+            var styles = reopened.Blocks[0].Content.Styles;
+            Eq((reopened.Text, styles[0].Link, styles[start].Link, styles[^1].Link),
+                (visible, destination, Address, destination), "자동 링크 일부에만 새 주소 적용 " + source);
+        }
+
+        foreach (var source in new[] { "&nbsp;&nbsp;", "가<br>나", "가\n\n나", "~~~\n코드\n~~~" })
+        {
+            e = new Editor(Markdown.ReadFile(source));
+            e.Select(0, e.Doc.Text.Length);
+            e.Paste(Address);
+            Eq(e.Doc.Text, Address, "공백, 여러 줄, 코드 블록은 기존 붙여넣기 " + source);
+        }
+        foreach (var text in new[] { "https://", "https://a.org 설명", "javascript:alert(1)", "a.md", Address + " " })
+        {
+            e = new Editor(Markdown.Read("안내"));
+            e.Select(0, 2);
+            e.Paste(text);
+            Eq(e.Doc.Text, text, "웹 주소 하나가 아니면 기존 붙여넣기 " + text);
+        }
+        e = new Editor(Markdown.Read("안내"));
+        e.Move(2);
+        e.Paste(Address);
+        Eq(e.Doc.Text, "안내" + Address, "선택 없이 주소 삽입");
+        e = new Editor(Markdown.Read("안내"));
+        e.SetSourceMode(true);
+        e.Select(0, 2);
+        e.Paste(Address);
+        Eq(e.Doc.Text, Address, "소스 모드에서는 선택 교체");
+        e = new Editor(Markdown.Read("안내"));
+        e.Select(0, 2);
+        e.Paste(Markdown.Read($"[{Address}](a.md)"));
+        Eq(Markdown.Write(e.Doc), $"[{Address}](a.md)", "앱에서 복사한 링크 서식 유지");
+    }
+
     public static void Model()
     {
         PlainAddresses();
@@ -839,6 +925,7 @@ static class Links
         LinkTitles();
         AdjacentLinks();
         RemoveMixedLinks();
+        PasteUrl();
         LinkReferences();
         DocumentLinks();
         var editor = new Editor(Markdown.Read("앞**제주**도뒤"));
@@ -1033,6 +1120,21 @@ static class Links
         using (window.Capture()) { }
         Click(Center(window.Get("RemoveLinkButton")));
         Eq(Markdown.Write(surface.Editor.Doc), "하나[둘](a.md)", "실행 취소 후 캐럿이 놓인 첫 링크만 해제");
+
+        open("자세한 안내를 보세요");
+        surface.Editor.Select(4, 6);
+        window.Clipboard!.SetTextAsync(Address).GetAwaiter().GetResult();
+        Press(PhysicalKey.KeyV, ctrl);
+        Eq(Markdown.Write(surface.Editor.Doc), $"자세한 [안내]({Address})를 보세요", "Ctrl+V로 선택 글자에 링크 적용");
+        Press(PhysicalKey.KeyZ, ctrl);
+        Press(PhysicalKey.KeyV, ctrl | KeyModifiers.Shift);
+        Eq(surface.Editor.Doc.Text, $"자세한 {Address}를 보세요", "Ctrl+Shift+V는 글자 교체");
+        open(Address + " 안내");
+        surface.Editor.Select(0, Address.Length);
+        Press(PhysicalKey.KeyC, ctrl);
+        surface.Editor.Select(Address.Length + 1, Address.Length + 3);
+        Press(PhysicalKey.KeyV, ctrl);
+        Eq(Markdown.Write(surface.Editor.Doc), $"{Address} [안내]({Address})", "앱 안에서 복사한 평문 URL도 링크로 적용");
 
         open("앞뒤");
         surface.Editor.Move(1);
@@ -1366,6 +1468,18 @@ static class Links
         Click(At(3, 0.5), ctrl);
         Click(At(5, 0.5), ctrl);
         Eq(launched.Single(), new Uri(Address), "중첩한 링크의 안쪽 글자만 클릭 가능");
+
+        launched.Clear();
+        open("www.old.org");
+        surface.Editor.Select(4, 7);
+        window.Clipboard!.SetTextAsync(Address).GetAwaiter().GetResult();
+        Press(PhysicalKey.KeyV, ctrl);
+        open(Markdown.Write(surface.Editor.Doc));
+        Click(At(1, 0.5), ctrl);
+        Click(At(5, 0.5), ctrl);
+        Click(At(9, 0.5), ctrl);
+        var oldUrl = new Uri("http://www.old.org");
+        Eq(launched.SequenceEqual([oldUrl, new Uri(Address), oldUrl]), true, "재열기 후 선택한 글자만 새 주소로 이동");
 
         launched.Clear();
         foreach (string address in new[] { "./안내.md", "#설치-방법", "docs/guide.md#설치-방법", "docs/guide.MarkDown#설치-방법" })

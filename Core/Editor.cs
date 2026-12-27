@@ -809,6 +809,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     public void Paste(string text)
     {
         if (SourceMode) { Insert(text, false); return; }
+        if (TryPasteUrl(text)) return;
         if (Current.Kind == Kind.Summary && Doc.Locate(Start).Index == Doc.Locate(End).Index)
         {
             Insert(text.ReplaceLineEndings(" "), false);
@@ -852,7 +853,64 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         else Paste(paste, focusTable: false, newLine);
     }
 
-    public void Paste(Document paste) => Paste(paste, focusTable: false);
+    public void Paste(Document paste)
+    {
+        // 앱 안에서 복사한 평문 주소에도 같은 규칙을 적용하되 서식 있는 조각은 그대로 붙인다.
+        if (paste.Blocks is [{ Kind: Kind.Body, Path.IsEmpty: true } block] && TryPasteUrl(block.Text, block.Content)) return;
+        Paste(paste, focusTable: false);
+    }
+
+    private bool TryPasteUrl(string text, Rich? fragment = null)
+    {
+        if (!HasSelection || Composition != null || !text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
+            PlainUrl.WebAddress(text) == null || text.Contains('\uFFFC')) return false;
+        if (!CanEditLink || fragment != null && fragment.Styles.Any(s => s != default)) return false;
+        var selected = Doc.Text.AsSpan(Start, End - Start).Trim();
+        if (selected.IsEmpty || selected.Contains('\uFFFC')) return false;
+
+        var (from, to, previous) = LinkRange(expand: false);
+        var content = Current.Content;
+        var styles = PreservePlainUrlEdges(content, from, to);
+        bool partial = styles != null || content.ContinuesLink(from) || to < content.Length && content.ContinuesLink(to);
+        // 주소 전체를 선택했다면 표시 글자와 실제 목적지를 함께 교체한다.
+        if (!partial && IsWebUrl(selected))
+        {
+            var target = previous == null ? null : new LinkTarget(text, previous.Title, previous.Angled, previous.AutoLink);
+            ReplaceLinkText(from, to, text, target);
+        }
+        else if (previous?.Address != text)
+            EditLink(from, to, new LinkTarget(text, previous?.Title, previous?.Angled ?? false), styles);
+        return true;
+
+        static bool IsWebUrl(ReadOnlySpan<char> value)
+        {
+            if (value.StartsWith("www.")) return PlainUrl.WebAddress("http://" + value.ToString()) != null;
+            return value.StartsWith("http", StringComparison.OrdinalIgnoreCase) && PlainUrl.WebAddress(value.ToString()) != null;
+        }
+    }
+
+    // 평문 자동 링크는 서식에 주소가 없다. 중간에 링크를 넣으면 양끝이 주소로 인식되지
+    // 않으므로 선택 밖의 두 조각에 원래 목적지를 명시한다.
+    private static ImmutableArray<Ink>.Builder? PreservePlainUrlEdges(Rich content, int from, int to)
+    {
+        if (from == 0 && to == content.Length) return null;
+        bool CrossesEdge(int start, int end) => start < from && from < end || start < to && to < end;
+        ImmutableArray<Ink>.Builder? styles = null;
+        foreach (var (start, end, ink) in content.Runs())
+        {
+            if (start >= to) break;
+            if (!CrossesEdge(start, end) || ink.HasLinkSyntax || ink.IsObject || ink.Has(Mark.Code)) continue;
+            foreach (var url in PlainUrl.Find(content.Text, start, end))
+            {
+                if (!CrossesEdge(url.Start, url.End)) continue;
+                styles ??= content.Styles.ToBuilder();
+                var link = new LinkTarget(url.Destination);
+                for (int i = url.Start; i < url.End; i++)
+                    styles[i] = styles[i] with { Target = link };
+            }
+        }
+        return styles;
+    }
 
     // 정의 블록과 물리적인 개행이 있는 주석은 표 안에서 성립하지 않는다.
     // 해당 원문만 셀의 일반 글자로 바꿔 주변 서식과 이미지를 유지한다.
@@ -1335,8 +1393,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
     }
 
-    // 한 링크 안에서는 글자별 서식이 달라도 함께 편집한다.
-    private (int From, int To, LinkTarget? Target) LinkRange()
+    // Ctrl+K는 한 링크 전체를 편집하고 URL 붙여넣기는 선택한 글자만 바꾼다.
+    private (int From, int To, LinkTarget? Target) LinkRange(bool expand = true)
     {
         int from = Doc.Locate(Start).Offset, to = from + End - Start;
         var styles = Current.Content.Styles;
@@ -1345,8 +1403,11 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (target?.Address == null) return (from, to, null);
         for (int i = from; i < to; i++)
             if (!styles[i].SharesTarget(target)) return (from, to, null);
-        while (from > 0 && styles[from - 1].SharesTarget(target)) from--;
-        while (to < styles.Length && styles[to].SharesTarget(target)) to++;
+        if (expand)
+        {
+            while (from > 0 && styles[from - 1].SharesTarget(target)) from--;
+            while (to < styles.Length && styles[to].SharesTarget(target)) to++;
+        }
         return (from, to, target);
     }
 
@@ -1363,7 +1424,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             if (content.Styles[i++].Target is not { } target) continue;
             while (i < content.Length && content.Styles[i].SharesTarget(target)) i++;
             if (target.Address is not { } address) continue;
-            // 꺾쇠 자동 링크를 일부만 해제해도 남은 글자가 새 주소로 해석되지 않게 한다.
+            // 꺾쇠 자동 링크를 일부만 바꿔도 남은 글자가 새 주소로 해석되지 않게 한다.
             if (target.AutoLink && (start < from || i > to)) target = new LinkTarget(address);
             yield return (start, i, target);
         }
@@ -1376,34 +1437,40 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (url == null && from == to) return;
         if (url != null && (previous?.Address == url || string.IsNullOrWhiteSpace(url) || url.IndexOfAny(['\r', '\n']) >= 0)) return;
         var target = url == null ? null : new LinkTarget(url, previous?.Title, previous?.Angled ?? false);
-        var block = Current;
-        var content = block.Content;
         if (from == to)
         {
             if (string.IsNullOrWhiteSpace(label) || label.IndexOfAny(['\r', '\n']) >= 0) return;
-            var inserted = Rich.Plain(CleanInput(label), Style with { Target = target });
-            var updated = content.Slice(0, from) + inserted + content.Tail(to);
-            int pos = Caret + label.Length;
-            Apply(new(Doc.Change(Row, 1, block.Edit(updated)), pos, pos, Snapshot.Pending));
-            return;
+            ReplaceLinkText(from, to, CleanInput(label), target);
         }
+        else EditLink(from, to, target);
+    }
 
-        ImmutableArray<Ink>.Builder? styles = null;
-        if (target == null)
+    private void ReplaceLinkText(int from, int to, string text, LinkTarget? target)
+    {
+        var block = Current;
+        var inserted = Rich.Plain(text, Style with { Target = target });
+        var updated = block.Content.Slice(0, from) + inserted + block.Content.Tail(to);
+        int pos = Start + text.Length;
+        Apply(new(Doc.Change(Row, 1, block.Edit(updated)), pos, pos, Snapshot.Pending));
+    }
+
+    private void EditLink(int from, int to, LinkTarget? target, ImmutableArray<Ink>.Builder? styles = null)
+    {
+        var block = Current;
+        var content = block.Content;
+        foreach (var (start, end, link) in LinksInRange(from, to))
         {
-            foreach (var (start, end, link) in LinksInRange(from, to))
-            {
-                styles ??= content.Styles.ToBuilder();
-                for (int i = start; i < end; i++)
-                    styles[i] = styles[i] with { Target = i >= from && i < to ? null : link };
-            }
-            if (styles == null) return;
+            if (target != null && start >= from && end <= to) continue;
+            styles ??= content.Styles.ToBuilder();
+            for (int i = start; i < end; i++)
+                styles[i] = styles[i] with { Target = i >= from && i < to ? null : link };
         }
-        else
+        if (target != null)
         {
-            styles = content.Styles.ToBuilder();
+            styles ??= content.Styles.ToBuilder();
             for (int i = from; i < to; i++) styles[i] = styles[i] with { Target = target };
         }
+        if (styles == null) return;
         var edited = block.Edit(content with { Styles = styles.ToImmutable() });
         Apply(Snapshot with { Doc = Doc.Change(Row, 1, edited) });
     }
