@@ -754,6 +754,24 @@ static class Links
         Eq(doc.FindHeading("예시-2"), 5, "이미 배정된 번호를 건너뜀");
         Eq(doc.FindHeading("예시-1-1"), 6, "번호가 붙은 제목도 중복 처리");
         Eq(doc.FindHeading("없는-제목"), null, "없는 제목은 일치하지 않음");
+
+        var headings = Markdown.ReadFile("# 배포 [![상태](badge.svg)](url) ![버전](v.png)\n\n" +
+            "## 식 $x^2$\n\n## 식 x2\n\n## 식 $x^2$\n\n" +
+            "### $n^{\\text{th}}$ 항 <!--주석-->$A + B$\n\n### İçindekiler");
+        Eq(headings.FindHeading("배포--"), 0, "이미지 대체 글자는 제외하고 이미지 앞 공백은 유지");
+        Eq(headings.FindHeading("식-x2"), 1, "수식 원문에도 제목의 문장 부호 규칙 적용");
+        Eq(headings.FindHeading("식-x2-1"), 2, "수식과 평문의 앵커가 같으면 중복 번호 부여");
+        Eq(headings.FindHeading("식-x2-2"), 3, "같은 수식 제목도 중복 번호에 포함");
+        Eq(headings.FindHeading("식-"), null, "수식을 생략한 예전 앵커로 이동하지 않음");
+        Eq(headings.FindHeading("ntextth-항-a--b"), 4, "주석은 제외하고 수식의 영문과 공백은 본문처럼 처리");
+        Eq(headings.FindHeading(Read("guide.md#i%CC%87%C3%A7indekiler")?.Anchor ?? ""), 5,
+            "다른 문서의 터키어 대문자 İ는 소문자 i와 결합점으로 연결");
+
+        var notes = Markdown.ReadFile("본문[^first]\n\n# 출처[^src]\n\n## 다시[^first]\n\n## 기타[^unknown]\n\n" +
+            "[^src]: 자료\n\n[^first]: 설명");
+        Eq(notes.FindHeading("출처2"), 1, "각주는 본문에서 처음 참조한 순서의 번호 사용");
+        Eq(notes.FindHeading("다시1"), 2, "이미 참조한 각주의 표시 번호 재사용");
+        Eq(notes.FindHeading("기타unknown"), 3, "정의가 없는 각주는 화면에 보이는 원문 사용");
     }
 
     private static void RemoveMixedLinks()

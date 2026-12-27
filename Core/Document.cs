@@ -372,13 +372,22 @@ public sealed record Document
         (block.Note is { } note ? $"[^{note.Id}]: " : "") + block.Content.PlainText));
     public int Start(int index) => Blocks.Take(index).Sum(b => b.Length + 1);
 
-    // GitHub처럼 서식 기호와 링크 주소를 제외한 제목의 표시 글자로 앵커를 만든다.
-    private static string HeadingId(string text)
+    // GitHub는 수식 원문과 각주 표시 번호를 제목 앵커에 포함한다.
+    private static string HeadingId(Rich content)
     {
+        // 이미지와 주석의 자리 문자는 앞뒤 공백을 다듬은 후 아래에서 제외한다.
+        string text = content.HasObjects ? string.Concat(content.Runs().Select(run => run.Style.Label switch
+        {
+            { Formula: { } formula } => formula,
+            { FootnoteId: not null } note => note.Caption,
+            _ => content.Text[run.Start..run.End]
+        })) : content.Text;
         var id = new StringBuilder();
         foreach (var rune in text.Trim().EnumerateRunes())
         {
             if (rune.Value == ' ') id.Append('-');
+            // İ의 소문자는 두 코드 포인트이므로 Rune.ToLowerInvariant로 변환할 수 없다.
+            else if (rune.Value == 'İ') id.Append("i\u0307");
             else if (rune.Value is '-' or '_' || Rune.IsLetter(rune) || Rune.IsNumber(rune) ||
                 Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or
                     UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
@@ -394,7 +403,7 @@ public sealed record Document
         {
             var block = Blocks[i];
             if (block.Kind is < Kind.H1 or > Kind.H6) continue;
-            string name = HeadingId(block.Text);
+            string name = HeadingId(block.Content);
             string id = name;
             // 실제 제목이 '예시-1'인 경우도 있으므로 앞에서 배정한 앵커를 모두 건너뛴다.
             int suffix = used.GetValueOrDefault(name);
