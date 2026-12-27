@@ -864,7 +864,10 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     private bool TryPasteUrl(string text, Rich? fragment = null)
     {
-        if (!HasSelection || Composition != null || !text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
+        if (!HasSelection || Composition != null) return false;
+        // 링크로 적용할 주소만 다듬고 일반 붙여넣기에는 원문을 사용한다.
+        text = text.Trim();
+        if (!text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
             PlainUrl.WebAddress(text) == null || text.Contains('\uFFFC')) return false;
         if (!CanEditLink || fragment != null && fragment.Styles.Any(s => s != default)) return false;
         var selected = Doc.Text.AsSpan(Start, End - Start).Trim();

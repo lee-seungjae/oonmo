@@ -920,7 +920,15 @@ static class Links
             e.Paste(Address);
             Eq(e.Doc.Text, Address, "공백, 여러 줄, 코드 블록은 기존 붙여넣기 " + source);
         }
-        foreach (var text in new[] { "https://", "https://a.org 설명", "javascript:alert(1)", "a.md", Address + " " })
+        foreach (var text in new[] { Address + " ", " " + Address, Address + "\n", "\r\n\t" + Address + " \r\n" })
+        {
+            e = new Editor(Markdown.ReadFile("**안내**"));
+            e.Select(0, 2);
+            e.Paste(text);
+            Eq(Markdown.Write(e.Doc), $"[**안내**]({Address})", "주소 앞뒤 공백과 개행을 제외하고 선택한 글자와 서식 유지");
+        }
+        foreach (var text in new[] { "https://", "https://a.org 설명", "javascript:alert(1)", "a.md",
+            $" {Address} 설명 ", Address + "\n" + Other })
         {
             e = new Editor(Markdown.Read("안내"));
             e.Select(0, 2);
@@ -1154,14 +1162,17 @@ static class Links
         Click(Center(window.Get("RemoveLinkButton")));
         Eq(Markdown.Write(surface.Editor.Doc), "하나[둘](a.md)", "실행 취소 후 캐럿이 놓인 첫 링크만 해제");
 
-        open("자세한 안내를 보세요");
-        surface.Editor.Select(4, 6);
-        window.Clipboard!.SetTextAsync(Address).GetAwaiter().GetResult();
-        Press(PhysicalKey.KeyV, ctrl);
-        Eq(Markdown.Write(surface.Editor.Doc), $"자세한 [안내]({Address})를 보세요", "Ctrl+V로 선택 글자에 링크 적용");
-        Press(PhysicalKey.KeyZ, ctrl);
-        Press(PhysicalKey.KeyV, ctrl | KeyModifiers.Shift);
-        Eq(surface.Editor.Doc.Text, $"자세한 {Address}를 보세요", "Ctrl+Shift+V는 글자 교체");
+        foreach (var text in new[] { Address, " " + Address + "\r\n" })
+        {
+            open("자세한 안내를 보세요");
+            surface.Editor.Select(4, 6);
+            window.Clipboard!.SetTextAsync(text).GetAwaiter().GetResult();
+            Press(PhysicalKey.KeyV, ctrl);
+            Eq(Markdown.Write(surface.Editor.Doc), $"자세한 [안내]({Address})를 보세요", "Ctrl+V로 선택 글자에 링크 적용");
+            Press(PhysicalKey.KeyZ, ctrl);
+            Press(PhysicalKey.KeyV, ctrl | KeyModifiers.Shift);
+            Eq(surface.Editor.Doc.Text, $"자세한 {text.ReplaceLineEndings("\n")}를 보세요", "Ctrl+Shift+V는 공백과 개행까지 붙여넣기");
+        }
         open(Address + " 안내");
         surface.Editor.Select(0, Address.Length);
         Press(PhysicalKey.KeyC, ctrl);
