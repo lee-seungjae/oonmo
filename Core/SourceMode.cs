@@ -203,7 +203,7 @@ public sealed partial class Editor
                 byBody = new int[body.Blocks.Count];
                 bySource = new int[body.Blocks.Count];
             }
-            int sourceRow = 0;
+            int sourceRow = 0, closingDetails = 0;
             foreach (int i in body.SourceIndices)
             {
                 if (byBody != null) byBody[i] = bySource![sourceRow++] = pos;
@@ -344,7 +344,11 @@ public sealed partial class Editor
                     }
                 }
                 map[pos++] = at;
-                if (block.Cell == null || block.Eol.Length != 0)
+                var nextNote = sourceRow < body.SourceOrder.Length ? body.Blocks[body.SourceOrder[sourceRow]].Note : null;
+                // 각주만 있던 인용·항목은 빈 블록과 정의가 원문 한 줄을 공유한다.
+                // 정의는 자체 표식부터 찾으므로 빈 블록에서 그 줄을 넘기지 않는다.
+                bool emptyContainer = block.Leaf == Kind.Body && block.Length == 0 && !block.Path.IsEmpty;
+                if ((block.Cell == null || block.Eol.Length != 0) && !(emptyContainer && nextNote != null))
                 {
                     if (dollarMath && raw.IndexOf("$$", at, StringComparison.Ordinal) is >= 0 and var endMarker)
                         at = endMarker + 2;
@@ -354,10 +358,16 @@ public sealed partial class Editor
                 }
                 int shared = i + 1 == body.Blocks.Count ? 0 : body.Blocks[i + 1].Path.Shared();
                 for (int d = block.Path.Length - 1; d >= shared; d--)
+                    if (block.Path[d].Kind == ContainerKind.Details) closingDetails++;
+                // 화면에서 접기 끝으로 보이는 문단 뒤에도 원문에는 각주가 남아 있을 수 있다.
+                if (closingDetails == 0) continue;
+                int limit = nextNote == null ? raw.Length : raw.IndexOf($"[^{nextNote.Id}]:", at, StringComparison.Ordinal);
+                while (closingDetails > 0 && at < limit)
                 {
-                    if (block.Path[d].Kind != ContainerKind.Details) continue;
-                    int end = raw.IndexOf("</details>", at, StringComparison.OrdinalIgnoreCase);
-                    if (end >= 0) at = end + "</details>".Length;
+                    int end = raw.IndexOf("</details>", at, limit - at, StringComparison.OrdinalIgnoreCase);
+                    if (end < 0) break;
+                    at = end + "</details>".Length;
+                    closingDetails--;
                 }
             }
             return map;

@@ -229,10 +229,6 @@ public static class RecoveryFormat
             RestoreDefinitions(blocks, gaps);
         }
         var document = new Document(blocks.ToImmutable(), body.NewLine, body.Preamble);
-        // 목록과 인용이 끝날 때마다 열린 펜스가 남을 수 있다. 저장 시 닫을 위치는 원문에서 구한다.
-        if (body.Verbatim is { } raw && document.Blocks.Any(b => b.UnclosedFence != null) &&
-            !document.Blocks.Select(b => b.UnclosedFence).SequenceEqual(Markdown.Read(raw).Blocks.Select(b => b.UnclosedFence)))
-            throw new InvalidDataException();
         if (body.SourceImages is { } pictures)
         {
             if (body.Verbatim != null || body.Preamble != "" || document.Blocks.Any(b =>
@@ -245,12 +241,22 @@ public static class RecoveryFormat
             return document with { SourceImages = assets };
         }
         if (body.Definitions is { Length: > 0 }) document = Markdown.RefreshReferences(document);
-        document = Footnotes.Arrange(document, out _);
-        if (body.SourceOrder is { } order)
+        if (body.SourceOrder is { } order && (body.Verbatim == null ||
+            !order.Order().SequenceEqual(Enumerable.Range(0, document.Blocks.Count))))
+            throw new InvalidDataException();
+        document = Footnotes.Arrange(document, out var moved, sourceOrder: true);
+        if (body.Verbatim is { } raw)
         {
-            if (body.Verbatim == null || !order.Order().SequenceEqual(Enumerable.Range(0, document.Blocks.Count)))
+            // 예전 복구본은 최상위 각주만 옮겼다. 빈 인용·항목이 생기면 원문 순서도 다시 맞춘다.
+            Document? parsed = null;
+            if (body.SourceOrder != null)
+                moved = moved.IsEmpty ? [.. body.SourceOrder] : (parsed = Markdown.Read(raw)).SourceOrder;
+            if (!moved.IsEmpty && moved.Length != document.Blocks.Count) throw new InvalidDataException();
+            document = document with { SourceOrder = moved };
+            // 목록과 인용이 끝날 때마다 열린 펜스가 남을 수 있다. 각주를 옮긴 뒤의 순서로 비교한다.
+            if (document.Blocks.Any(b => b.UnclosedFence != null) && !document.Blocks.Select(b => b.UnclosedFence)
+                .SequenceEqual((parsed ?? Markdown.Read(raw)).Blocks.Select(b => b.UnclosedFence)))
                 throw new InvalidDataException();
-            document = document with { SourceOrder = [.. order] };
         }
         return legacy ? Markdown.WithOriginalPrefixes(document) : document with { Verbatim = body.Verbatim };
     }

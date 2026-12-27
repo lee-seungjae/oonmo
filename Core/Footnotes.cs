@@ -39,9 +39,9 @@ internal static class Footnotes
             if (block.Content.Styles[i].Label is { FootnoteId: not null } label) yield return (i, label);
     }
 
-    // 본문과 선택 영역은 같은 블록 순서를 사용한다. 연결이 모호한 정의나 컨테이너 안의
-    // 정의는 이동하지 않는다. 정의를 못 찾은 참조도 원래 이름을 보이고 그대로 저장한다.
-    internal static Document Arrange(Document doc, out ImmutableArray<int> moved)
+    // 같은 이름의 정의가 여럿이면 위치에 관계없이 연결하지 않는다.
+    // 정의를 못 찾은 참조도 원래 이름을 보이고 그대로 저장한다.
+    internal static Document Arrange(Document doc, out ImmutableArray<int> moved, bool sourceOrder = false)
     {
         moved = [];
         if (doc.IsSource || !doc.Text.Contains('\uFFFC') && !doc.Blocks.Any(b => b.Note?.Number > 0)) return doc;
@@ -50,7 +50,7 @@ internal static class Footnotes
         {
             var block = doc.Blocks[i];
             if (block.Note is not { } note) continue;
-            if (!block.Path.IsEmpty || !definitions.TryAdd(note.Id, i)) definitions[note.Id] = -1;
+            if (!definitions.TryAdd(note.Id, i)) definitions[note.Id] = -1;
         }
         var blocks = doc.Blocks.ToBuilder();
         var numbers = new Dictionary<int, int>();
@@ -76,21 +76,10 @@ internal static class Footnotes
         }
 
         int first = blocks.Count - ordered.Count;
-        if (ordered.Where((index, n) => index != first + n).Any())
+        if (ordered.Where((index, n) => index != first + n || !blocks[index].Path.IsEmpty).Any())
         {
-            var order = Enumerable.Range(0, blocks.Count).Where(i => !numbers.ContainsKey(i)).Concat(ordered).ToArray();
-            var map = new int[blocks.Count];
-            for (int i = 0; i < order.Length; i++) map[order[i]] = i;
-            moved = [.. map];
-            string trailing = blocks[^1].Eol;
-            blocks = order.Select(i => blocks[i]).ToImmutableList().ToBuilder();
-            // 파일 끝의 개행 유무를 유지하고 이동으로 새로 맞닿은 문단만 분리한다.
-            for (int i = 0; i < blocks.Count; i++)
-            {
-                if (i == blocks.Count - 1) blocks[i] = blocks[i] with { Eol = trailing };
-                else if (order[i] + 1 != order[i + 1])
-                    blocks[i] = blocks[i] with { Eol = doc.NewLine + doc.NewLine };
-            }
+            blocks = MoveToEnd(blocks, numbers, ordered, doc.NewLine, sourceOrder, out moved);
+            first = blocks.Count - ordered.Count;
         }
 
         int pos = 0;
@@ -110,7 +99,79 @@ internal static class Footnotes
                     if (label.FootnoteNumber > 0) returns[label.FootnoteNumber - 1].Add(pos + at);
             pos += block.Length + 1;
         }
-        var result = blocks.ToImmutable();
+        var result = moved.IsEmpty ? blocks.ToImmutable() : ContainerPaths.ResolveListBoundaries(blocks, join: false);
         return ReferenceEquals(result, doc.Blocks) ? doc : doc.WithBlocks(result);
+    }
+
+    private static ImmutableList<Block>.Builder MoveToEnd(ImmutableList<Block>.Builder blocks,
+        Dictionary<int, int> numbers, List<int> ordered, string newline, bool sourceOrder, out ImmutableArray<int> moved)
+    {
+        var body = ImmutableList.CreateBuilder<Block>();
+        var map = ImmutableArray.CreateBuilder<int>(blocks.Count);
+        var noteRows = new int[ordered.Count];
+        string gap = newline + newline;
+        string trailing = blocks[^1].Eol[Markdown.OuterGapStart(blocks[^1], 0)..];
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var b = blocks[i];
+            if (!numbers.TryGetValue(i, out int number))
+            {
+                map.Add(body.Count);
+                body.Add(b);
+                continue;
+            }
+
+            // 첫 블록을 꺼내면 남은 첫 문단이 인용 기호나 글머리를 이어받는다.
+            // 함께 끝나는 인용과 항목은 비워 두어 다음 항목의 번호도 유지한다.
+            var path = b.Path;
+            if (!path.IsEmpty && path[^1].IsStart)
+            {
+                if (i + 1 < blocks.Count && blocks[i + 1].Path.Shared() >= path.Length)
+                {
+                    blocks[i + 1] = InheritStart(blocks[i + 1], path);
+                }
+                else
+                {
+                    // 소스 모드에는 빈 블록도 필요하지만 편집 중 선택은 원래 정의를 따라간다.
+                    if (sourceOrder) map.Add(body.Count);
+                    body.Add(new Block(Kind.Body, Rich.Plain(""), b.Eol, "")
+                    {
+                        Path = path, OriginalPrefix = b.OriginalPrefix,
+                        Margins = b.Margins.IsEmpty ? [] : [b.Margins[0].TrimEnd(' ', '\t')]
+                    });
+                }
+            }
+            else if (body.Count > 0)
+                body[^1] = body[^1] with { Eol = path.IsEmpty ? gap : b.Eol };
+            noteRows[number - 1] = map.Count;
+            map.Add(0);
+        }
+
+        body[^1] = body[^1] with { Eol = gap };
+        for (int n = 0; n < ordered.Count; n++)
+        {
+            int i = ordered[n];
+            var note = blocks[i];
+            map[noteRows[n]] = body.Count;
+            string eol = n + 1 == ordered.Count ? trailing :
+                note.Path.IsEmpty && ordered[n + 1] == i + 1 && blocks[i + 1].Path.IsEmpty ? note.Eol : gap;
+            // 첫 줄에 남은 추가 들여쓰기가 앞 목록의 연속 문단으로 읽히지 않게 한다.
+            body.Add(note.Path.IsEmpty ? note with { Eol = eol } : note with
+            {
+                Path = [], Margins = [], OriginalPrefix = null, Eol = eol, Source = note.Source?.TrimStart(' ')
+            });
+        }
+        moved = map.ToImmutable();
+        return body;
+    }
+
+    private static Block InheritStart(Block next, ImmutableArray<PathStep> path)
+    {
+        // 문단이 첫 줄로 올라가면서 평문이 체크박스나 알림 표식으로 바뀌지 않게 한다.
+        if (next.Leaf == Kind.Body && next.Path.Length == path.Length &&
+            (path[^1].Kind == ContainerKind.Item && next.Text is ['[', ' ' or 'x' or 'X', ']', ..] ||
+             path is [{ Kind: ContainerKind.Quote }] && next.Text.StartsWith("[!", StringComparison.Ordinal)))
+            next = next with { Source = null, Lines = [] };
+        return next with { Path = [.. path, .. next.Path[path.Length..]] };
     }
 }

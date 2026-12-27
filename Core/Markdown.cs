@@ -228,7 +228,7 @@ public static partial class Markdown
         if (references?.Targets.Count == 0) references = null;
         var parsed = ReadBlocks(source, images, document, fenceEnds, references, collect: false);
         if (!document || !source.Contains("[^", StringComparison.Ordinal)) return parsed;
-        var arranged = Footnotes.Arrange(parsed, out var order);
+        var arranged = Footnotes.Arrange(parsed, out var order, sourceOrder: true);
         return order.IsEmpty ? arranged : arranged with { SourceOrder = order, Verbatim = source };
     }
 

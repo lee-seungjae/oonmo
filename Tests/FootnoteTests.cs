@@ -102,10 +102,100 @@ static class FootnoteTests
         }
     }
 
+    private static Document Recover(Document doc)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, doc);
+        using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
+        return RecoveryFormat.Read(archive);
+    }
+
+    private static void NestedDefinitions()
+    {
+        const string raw = "글[^c]과[^a] 또[^b]\n\n> [^a]: 인용 설명\n\n3. 앞\n4. [^b]: 목록 설명\n5. 뒤\n\n" +
+            "<details open>\n<summary>제목</summary>\n\n[^c]: 접기 설명\n\n</details>\n\n끝[^a]";
+        var e = new Editor(Markdown.Read(raw));
+        Eq(Numbers(e.Doc), "1,2,3,2", "컨테이너 안의 정의도 본문 첫 참조 순서로 번호 부여");
+        Eq(e.Doc.Blocks.TakeLast(3).Select(b => (b.Note!.Number, b.Text))
+            .SequenceEqual([(1, "접기 설명"), (2, "인용 설명"), (3, "목록 설명")]), true, "컨테이너 밖으로 이동한 각주 번호와 순서");
+        Eq(e.Doc.Blocks.TakeLast(3).All(b => b.Path.IsEmpty), true, "문서 끝의 각주는 모두 최상위");
+        Eq(e.Doc.Blocks[1].Kind, Kind.Quote, "각주만 있던 인용 유지");
+        Eq((e.Doc.Blocks[3].Text, e.Doc.Blocks[3].Number, e.Doc.Blocks[4].Number), ("", 4, 5), "빈 항목과 다음 번호 유지");
+        Eq(e.Doc.Blocks[^2].Note!.Returns.SequenceEqual([3, e.Doc.Start(6) + 1]), true, "빈 항목 뒤의 두 번째 복귀 위치");
+        Eq(Markdown.Write(e.Doc), raw, "본문 편집 전에는 중첩 각주 원문 유지");
+        e = new Editor(Recover(e.Doc));
+        foreach (string text in new[] { "인용 설명", "목록 설명", "접기 설명", "끝" })
+        {
+            int at = e.Doc.Text.IndexOf(text, StringComparison.Ordinal);
+            int target = raw.IndexOf(text, StringComparison.Ordinal);
+            e.Move(at);
+            e.SetSourceMode(true);
+            Eq(e.Caret, target, "복구 후 원문 위치로 이동 " + text);
+            e.Move(target + 1);
+            e.SetSourceMode(false);
+            Eq(e.Caret, at + 1, "이동한 각주와 본문 위치 복원 " + text);
+        }
+        e.Move(0);
+        e.Insert("새", false);
+        var saved = Markdown.Write(e.Doc);
+        Eq(saved, "새글[^c]과[^a] 또[^b]\n\n>\n\n3. 앞\n4.\n5. 뒤\n\n<details open>\n<summary>제목</summary>\n\n</details>\n\n" +
+            "끝[^a]\n\n[^c]: 접기 설명\n\n[^a]: 인용 설명\n\n[^b]: 목록 설명", "본문 편집 후 빈 컨테이너를 남기고 각주는 끝에 저장");
+        Eq(Markdown.ReadFile(saved).Text, e.Doc.Text, "중첩 각주가 있던 문서 다시 열기");
+        e.Undo();
+        Eq(Markdown.Write(e.Doc), raw, "첫 본문 편집 취소 시 컨테이너 안 원문 복구");
+
+        const string oldRaw = "글[^a]과[^b]\n\n[^b]: 바깥\n\n> [^a]: 안쪽";
+        var old = Markdown.ReadFragment("글[^a]과[^b]\n\n> [^a]: 안쪽\n\n[^b]: 바깥", Markdown.Read("")) with
+            { Verbatim = oldRaw, SourceOrder = [0, 2, 1] };
+        var restored = Recover(old);
+        Eq(restored.SourceOrder.SequenceEqual(Markdown.Read(oldRaw).SourceOrder), true, "최상위 정의만 옮겼던 복구본의 원문 순서 갱신");
+
+        const string unused = "> [^a]: **첫째**\r\n>\r\n>     둘째\r\n\r\n본문\r\n";
+        var typed = new Editor(Markdown.ReadFile(unused));
+        Eq(typed.Doc.Blocks[0].Quoted, true, "인용하지 않은 정의는 원래 자리에 유지");
+        typed.Move(typed.Doc.Text.Length);
+        foreach (char c in "[^a]") typed.Insert(c.ToString());
+        Eq(typed.Caret, typed.Doc.Start(1) + 3, "직접 입력한 참조와 함께 캐럿도 이동");
+        Eq(Markdown.Write(typed.Doc), ">\r\n\r\n본문[^a]\r\n\r\n[^a]: **첫째**\r\n\r\n    둘째\r\n",
+            "첫 참조를 입력하면 인용에서 여러 줄 각주를 꺼내고 개행과 서식 유지");
+
+        var pair = new Editor(Markdown.ReadFile("글[^b]과[^a]\n\n> [^a]: 하나\n> [^b]: 둘"));
+        pair.Insert("새");
+        Eq(Markdown.Write(pair.Doc), "새글[^b]과[^a]\n\n>\n\n[^b]: 둘\n\n[^a]: 하나", "같은 인용의 정의 둘은 빈 인용 하나만 남김");
+
+        foreach (var (before, after) in new[]
+        {
+            ("> [^a]: 설명", ">"),
+            ("- [^a]: 설명", "-"),
+            ("> [^a]: 설명\n>\n> 뒤", "> 뒤"),
+            ("> 앞\n>\n> [^a]: 설명\n>\n> 뒤", "> 앞\n>\n> 뒤"),
+            ("> 앞\n>\n> [^a]: 설명", "> 앞"),
+            ("- [^a]: 설명\n\n  뒤\n- 다음", "- 뒤\n- 다음"),
+            ("> - [^a]: 설명\n> - 다음", "> -\n> - 다음"),
+            ("- 앞\n\n  [^a]: 설명\n- 다음", "- 앞\n- 다음"),
+            ("- [^a]: 설명\n\n  [x] 뒤", "- \\[x\\] 뒤"),
+            ("> [^a]: 설명\n>\n> [!NOTE]\n> 뒤", "> \\[!NOTE\\] 뒤"),
+            ("> 2. 위\n>\n> [^a]: 설명\n>\n> 1. 아래", "> 2. 위\n>\n> 1) 아래"),
+            ("<details>\n<summary>제목</summary>\n\n본문\n\n[^a]: 설명\n\n</details>",
+                "<details>\n<summary>제목</summary>\n\n본문\n\n</details>")
+        })
+        {
+            var nested = new Editor(Markdown.ReadFile("글[^a]\n\n" + before));
+            nested.Insert("수정");
+            string md = Markdown.Write(nested.Doc);
+            Eq(md, "수정글[^a]\n\n" + after + "\n\n[^a]: 설명", "각주만 꺼내고 나머지 구조 유지 " + before);
+            var opened = Markdown.Read(md);
+            Eq(opened.Text, nested.Doc.Text, "각주 이동 후 재열기 " + before);
+            Eq(opened.Blocks.Select(b => (b.Kind, b.Number)).SequenceEqual(nested.Doc.Blocks.Select(b => (b.Kind, b.Number))),
+                true, "저장 후에도 문단 서식과 번호 유지 " + before);
+        }
+    }
+
     public static void Model()
     {
         AdjacentLinks();
         ImeReplacement();
+        NestedDefinitions();
         var e = new Editor(Markdown.ReadFile(Raw));
         Eq(e.Doc.Text, "앞\uFFFC 중간\uFFFC 끝\uFFFC\n뒷문단\n첫 각주\n두 번째", "본문과 각주를 첫 참조 순서로 표시");
         Eq(Numbers(e.Doc), "1,2,1", "같은 각주는 이름의 대소문자와 관계없이 같은 번호");
@@ -160,10 +250,7 @@ static class FootnoteTests
 
         foreach (var doc in new[] { original, e.Doc })
         {
-            using var buffer = new MemoryStream();
-            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, doc);
-            using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
-            var restored = RecoveryFormat.Read(archive);
+            var restored = Recover(doc);
             Eq(Markdown.Write(restored), Markdown.Write(doc), "복구본 저장");
             Eq(Numbers(restored), "1,2,1", "복구 시 각주 재연결");
         }
@@ -212,7 +299,7 @@ static class FootnoteTests
         Eq(mixed.Doc.Blocks[0].Content.Images().Count(), 2, "참조 이미지와 일반 이미지 유지");
         mixed.Insert("수정");
         Eq(Numbers(Markdown.ReadFile(Markdown.Write(mixed.Doc))), "1", "예시가 있는 문단 저장");
-        foreach (var ambiguous in new[] { "인용[^a]\n\n> [^a]: 설명", "중복[^a]\n\n[^a]: 하나\n[^a]: 둘" })
+        foreach (var ambiguous in new[] { "인용[^a]\n\n> [^a]: 설명\n\n[^A]: 중복", "중복[^a]\n\n[^a]: 하나\n[^a]: 둘" })
         {
             var ambiguousEditor = new Editor(Markdown.ReadFile(ambiguous));
             Eq(Numbers(ambiguousEditor.Doc), "0", "이동할 수 없는 정의의 참조는 원문 노출");
@@ -302,6 +389,13 @@ static class FootnoteTests
         editor.Undo();
         editor.Undo();
         Eq(Markdown.Write(editor.Doc), Raw, "삽입과 각주 편집 취소");
+
+        files.NextOpen = new MemoryFile("중첩.md", "글[^a]\n\n> [^a]: 인용 설명");
+        window.Model.LoadFixture();
+        Click(surface.GetTextBounds(1, 1).Center, ctrl);
+        Eq(surface.Editor.Current.Note?.Number, 1, "인용 안에 있던 각주로 이동");
+        Click(surface.FootnoteReturnBounds(0).Center);
+        Eq(surface.Editor.Caret, 1, "인용에서 꺼낸 각주의 복귀 링크");
 
         files.NextOpen = new MemoryFile("참조.md", "[r] 본문\n\n[r]: https://a.org");
         window.Model.LoadFixture();

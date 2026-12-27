@@ -180,7 +180,10 @@ internal static class ContainerPaths
     }
 
     // 같은 부모 아래에서 기호가 같은 목록은 마크다운에서도 하나로 이어진다.
-    public static ImmutableList<Block> JoinLists(ImmutableList<Block>.Builder blocks)
+    public static ImmutableList<Block> JoinLists(ImmutableList<Block>.Builder blocks) =>
+        ResolveListBoundaries(blocks, join: true);
+
+    public static ImmutableList<Block> ResolveListBoundaries(ImmutableList<Block>.Builder blocks, bool join)
     {
         var active = new List<PathStep>();
         for (int i = 0; i < blocks.Count; i++)
@@ -190,8 +193,18 @@ internal static class ContainerPaths
             if (k < active.Count && k < b.Path.Length && b.Path[k].List is { } list &&
                 active[k].List?.Marker == list.Marker)
             {
-                blocks[i] = b = b with { Path = b.Path.SetItem(k, new(ContainerKind.List)) };
-                k++;
+                if (join)
+                {
+                    blocks[i] = b = b with { Path = b.Path.SetItem(k, new(ContainerKind.List)) };
+                    k++;
+                }
+                else
+                {
+                    // 각주가 빠져 맞닿은 두 목록은 뒤쪽 기호만 바꿔 시작 번호와 경계를 보존한다.
+                    char marker = list.Marker switch { '.' => ')', ')' => '.', '+' => '-', _ => '+' };
+                    var start = PathStep.ListStart(list with { Marker = marker });
+                    blocks[i] = b = b with { Path = b.Path.SetItem(k, start) };
+                }
             }
             if (active.Count < k) throw new InvalidDataException("상위 컨테이너가 없습니다.");
             active.RemoveRange(k, active.Count - k);
