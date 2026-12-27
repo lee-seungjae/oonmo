@@ -10,7 +10,8 @@
 
 ## 이슈 처리
 
-- 이슈를 받으면 해당 이슈의 상태를 `In progress`로 변경합니다.
+- 이슈를 받으면 GitHub 이슈 자체의 `Status` 필드를 `In progress`로 변경합니다. 이 작업에 라벨이나 GitHub Projects의 상태 필드를 사용하지 않습니다.
+- GitHub GraphQL API를 사용할 때는 `repository.planningStatuses`에서 `In progress`의 ID를 찾아 `updateIssue`의 `statusId`로 지정합니다. 변경 후 `issue.status.name`이 `In progress`인지 확인합니다.
 - 이슈 작업을 완료하면 변경 사항을 커밋하고 `main` 브랜치에 푸시한 뒤, 해당 이슈에 작업이 완료되었다는 댓글을 남깁니다.
 
 ## 코드 작성
