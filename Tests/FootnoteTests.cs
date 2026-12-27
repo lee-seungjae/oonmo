@@ -8,8 +8,68 @@ static class FootnoteTests
     private static string Numbers(Document doc) => string.Join(",", doc.Blocks.SelectMany(b => b.Content.Styles)
         .Where(s => s.Label?.FootnoteId != null).Select(s => s.Label!.FootnoteNumber));
 
+    private static void AdjacentLinks()
+    {
+        const string definition = "\n\n[r]: https://a.org";
+        foreach (var link in new[] { "[r]", "[r][]" })
+        {
+            string raw = link + " 본문" + definition;
+            var e = new Editor(Markdown.ReadFile(raw));
+            e.InsertFootnote();
+            Eq(e.Doc.Blocks[0].Text, "\uFFFC r 본문", "각주와 참조 링크 사이에 실제 공백 삽입");
+            Eq(e.Caret, e.Doc.Text.Length, "공백 삽입 후에도 각주 내용으로 이동");
+            e.Undo();
+            Eq(Markdown.Write(e.Doc), raw, "각주와 공백을 함께 실행 취소");
+            e.Redo();
+            e.Insert("설명");
+            string saved = Markdown.Write(e.Doc);
+            Eq(saved, "[^1] " + raw + "\n\n[^1]: 설명", "각주와 링크의 원래 표기 유지");
+            var read = Markdown.ReadFile(saved);
+            Eq((read.Text, Numbers(read)), (e.Doc.Text, "1"), "각주와 링크를 분리해 다시 열기");
+            Eq(read.Blocks[0].Content.Styles[2].Link, "https://a.org", "재열기 후 링크 목적지");
+            Eq(read.Blocks[^1].Note!.Returns.Single(), 0, "각주에서 본문으로 돌아갈 위치");
+
+            var pasted = new Editor(Markdown.ReadFile(raw + "\n\n[^a]: 설명"));
+            pasted.Paste("[^a]");
+            Eq(Markdown.Write(pasted.Doc), saved.Replace("[^1]", "[^a]"), "붙여넣은 각주도 링크와 분리");
+            var spaced = pasted.Doc;
+            pasted.Move(2);
+            pasted.Delete(true);
+            Eq((pasted.Doc, pasted.Caret), (spaced, 1), "Backspace로 구분 공백만 건너뛰기");
+            pasted.Delete(false);
+            Eq((pasted.Doc, pasted.Caret), (spaced, 2), "Delete로 구분 공백만 건너뛰기");
+            pasted.SetSourceMode(true);
+            Eq(pasted.Doc.Text.StartsWith("[^a] " + link), true, "소스 모드의 공백과 본문이 일치");
+            pasted.Undo();
+            Eq(pasted.Doc.Text, raw + "\n\n[^a]: 설명", "공백을 건너뛴 뒤에도 붙여넣기를 한 번에 취소");
+        }
+
+        foreach (var (link, gap) in new[] { ("[가][r]", ""), ("[가](/b)", ""), ("![r]", ""),
+            ("**[r]**", ""), ("[R](/b)", " "), ("[r][다른]", " "), ("[r](/b)[가](/b)", " ") })
+        {
+            string raw = link + definition + "\n\n[다른]: /b";
+            var e = new Editor(Markdown.ReadFile(raw));
+            e.Paste("[^a]");
+            Eq(Markdown.Write(e.Doc), "[^a]" + gap + raw, "참조 이름과 충돌할 때만 공백 추가 " + link);
+        }
+        var after = new Editor(Markdown.ReadFile("[r]" + definition));
+        after.Move(1);
+        after.Paste("[^a]");
+        Eq(Markdown.Write(after.Doc), "[r][][^a]" + definition, "링크 뒤 각주는 기존 표기 유지");
+        var existing = Markdown.Read("[^a][r]" + definition);
+        Eq(existing.Blocks[0].Text, "^a", "기존 파일의 전체형 링크는 GitHub처럼 해석");
+        var many = new Editor(Markdown.ReadFile("[^a]x[r]와 [^a]x[r][]" + definition + "\n\n[^a]: 설명"));
+        many.ReplaceMatches(new(many.Doc, "x"), "");
+        Eq(many.Doc.Blocks[0].Text, "\uFFFC r와 \uFFFC r", "일괄 치환으로 생긴 경계마다 공백 삽입");
+        Eq(many.Doc.Blocks[^1].Note!.Returns.SequenceEqual([0, 5]), true, "뒤쪽 각주의 복귀 위치 보정");
+        var typed = new Editor(Markdown.ReadFile("[설치법]\n\n[설치법]: /install"));
+        foreach (char c in "[^1]") typed.Insert(c.ToString());
+        Eq(Markdown.Write(typed.Doc), "[^1] [설치법]\n\n[설치법]: /install", "각주 직접 입력과 한글 참조 이름 유지");
+    }
+
     public static void Model()
     {
+        AdjacentLinks();
         var e = new Editor(Markdown.ReadFile(Raw));
         Eq(e.Doc.Text, "앞\uFFFC 중간\uFFFC 끝\uFFFC\n뒷문단\n첫 각주\n두 번째", "본문과 각주를 첫 참조 순서로 표시");
         Eq(Numbers(e.Doc), "1,2,1", "같은 각주는 이름의 대소문자와 관계없이 같은 번호");
@@ -170,7 +230,8 @@ static class FootnoteTests
     public static void Window()
     {
         var window = new MainWindow(new RemoteImageSource());
-        window.Model.Dialogs = new TestDialogs();
+        var files = new TestDialogs();
+        window.Model.Dialogs = files;
         window.Show();
         WaitForUi(() => !window.Model.Busy);
         var surface = window.Surface;
@@ -205,6 +266,17 @@ static class FootnoteTests
         editor.Undo();
         editor.Undo();
         Eq(Markdown.Write(editor.Doc), Raw, "삽입과 각주 편집 취소");
+
+        files.NextOpen = new MemoryFile("참조.md", "[r] 본문\n\n[r]: https://a.org");
+        window.Model.LoadFixture();
+        window.Click("InsertButton");
+        window.Click("FootnoteItem");
+        surface.Editor.Insert("설명");
+        window.Model.Save();
+        window.Model.LoadFixture();
+        var body = surface.Editor.Doc.Blocks[0];
+        Eq((body.Text, body.Content.Styles[0].Label?.FootnoteNumber, body.Content.Styles[2].Link),
+            ("\uFFFC r 본문", (int?)1, "https://a.org"), "도구 모음에서 링크 앞에 넣은 각주와 링크를 저장하고 다시 열기");
         window.Close();
     }
 }

@@ -136,9 +136,20 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             Snapshot = RefreshReferences(Snapshot);
     }
 
+    // 공백도 본문 편집과 함께 실행 취소하고, 뒤쪽 선택과 각주 입력 위치를 보정한다.
+    private static State SeparateFootnoteLinks(State state, Document? previous = null)
+    {
+        var doc = Markdown.SeparateFootnoteLinks(state.Doc, previous, out var spaces);
+        if (spaces == null) return state;
+        int Map(int pos) => pos + spaces.Count(at => at < pos);
+        return state with { Doc = doc, Anchor = Map(state.Anchor), Caret = Map(state.Caret),
+            TableOrigin = state.TableOrigin is { } origin ? Map(origin) : null };
+    }
+
     // 정의 앞의 링크나 이미지가 원문으로 풀려도 선택을 같은 블록의 같은 위치에 둔다.
     private static State RefreshReferences(State state)
     {
+        state = SeparateFootnoteLinks(state);
         var before = state.Doc;
         var doc = Markdown.RefreshReferences(before);
         int Map(int pos)
@@ -392,7 +403,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         if (next == Snapshot) return;
         if (ShouldRefreshReferences(next, editingText)) next = RefreshReferences(next);
-        else if (!ReferenceEquals(next.Doc, Doc)) next = ArrangeNotes(next);
+        else if (!ReferenceEquals(next.Doc, Doc)) next = ArrangeNotes(SeparateFootnoteLinks(next, Doc));
         lastSwitch = null;
         // 직전 입력이 남긴 상태에서 그대로 이어 쓸 때만 첫 글자 직전의 기록을 공유한다.
         // 커서를 옮겼다가 돌아오면 새 상태이고, 조합 미리보기를 걷어 내면 원래 상태다.
@@ -1804,6 +1815,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
         int target = Step(!backward, byWord);
         if (target == Caret) return;
+        // 지우면 다시 생기는 구분 공백에서는 편집 기록을 만들지 않고 반대편으로 이동한다.
+        if (Math.Abs(target - Caret) == 1 && Markdown.IsFootnoteSeparator(Doc, current, Math.Min(Caret, target) - start))
+        {
+            Move(target);
+            return;
+        }
         Apply(Replace(Math.Min(Caret, target), Math.Max(Caret, target), ""));
     }
 }

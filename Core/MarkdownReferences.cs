@@ -164,12 +164,78 @@ public static partial class Markdown
         return !lines[0].Indented && CollectDefinition(lines, 0, lines.Length, table, whole: true);
     }
 
-    // 선택 안에 해당 정의가 들어 있을 때만 클립보드에도 참조 표기를 유지한다.
-    internal static Func<string, string, bool> CopiedReferences(IEnumerable<Block> blocks)
+    private static ReferenceTable DefinitionsIn(IEnumerable<Block> blocks)
     {
         var table = new ReferenceTable();
         foreach (var b in blocks)
             if (b.Leaf == Kind.Definition) AddDefinition(b.DefinitionText, table);
+        return table;
+    }
+
+    // [^a][r]은 r의 정의가 있으면 ^a를 문구로 쓰는 링크 하나가 된다.
+    // 표시 문구가 정의 이름과 같은 일반 링크도 있으므로 실제로 쓸 표기로 판정한다.
+    private static bool NeedsFootnoteSpace(Document doc, Block block, int at, int link, ref ReferenceTable? table)
+    {
+        var rich = block.Content;
+        if (link >= rich.Length || rich.Styles[at].Label is not { FootnoteId: not null } note ||
+            !rich.Styles[link].HasLinkSyntax) return false;
+        table ??= DefinitionsIn(doc.Blocks);
+        if (table.Targets.Count == 0) return false;
+
+        int end = link + 1;
+        while (end < rich.Length && rich.ContinuesLink(end)) end++;
+        string raw = Inline(rich.Slice(at, 1) + rich.Slice(link, end - link), block.Leaf);
+        int open = raw.IndexOf(note.Raw, StringComparison.Ordinal);
+        return open >= 0 && ReadReference(raw, open, open + note.Raw.Length - 1, table) != null;
+    }
+
+    internal static bool IsFootnoteSeparator(Document doc, Block block, int offset)
+    {
+        ReferenceTable? table = null;
+        return offset > 0 && offset < block.Length && block.Text[offset] == ' ' &&
+            NeedsFootnoteSpace(doc, block, offset - 1, offset + 1, ref table);
+    }
+
+    internal static Document SeparateFootnoteLinks(Document doc, Document? previous, out List<int>? spaces)
+    {
+        spaces = null;
+        if (doc.IsSource || doc.Verbatim != null || !doc.Text.Contains('\uFFFC')) return doc;
+        ReferenceTable? table = null;
+        var blocks = doc.Blocks.ToBuilder();
+        int position = 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            int start = position;
+            position += block.Length + 1;
+            // 정의가 달라지면 같은 문구도 참조 이름이 될 수 있어 이전 문서를 넘기지 않는다.
+            if (!block.Text.Contains('\uFFFC') || previous != null && i < previous.Blocks.Count &&
+                ReferenceEquals(block.Content, previous.Blocks[i].Content)) continue;
+            StringBuilder? text = null;
+            ImmutableArray<Ink>.Builder? styles = null;
+            int from = 0;
+            foreach (var (at, _) in Footnotes.References(block))
+            {
+                if (!NeedsFootnoteSpace(doc, block, at, at + 1, ref table)) continue;
+                (spaces ??= []).Add(start + at + 1);
+                int length = at + 1 - from;
+                (text ??= new()).Append(block.Text, from, length).Append(' ');
+                (styles ??= ImmutableArray.CreateBuilder<Ink>()).AddRange(block.Content.Styles.AsSpan(from, length));
+                styles.Add(default);
+                from = at + 1;
+            }
+            if (text == null) continue;
+            text.Append(block.Text.AsSpan(from));
+            styles!.AddRange(block.Content.Styles.AsSpan(from..));
+            blocks[i] = block.Edit(new(text.ToString(), styles.ToImmutable()));
+        }
+        return spaces == null ? doc : doc.WithBlocks(blocks.ToImmutable());
+    }
+
+    // 선택 안에 해당 정의가 들어 있을 때만 클립보드에도 참조 표기를 유지한다.
+    internal static Func<string, string, bool> CopiedReferences(IEnumerable<Block> blocks)
+    {
+        var table = DefinitionsIn(blocks);
         var targets = new Dictionary<string, string?>(ReferenceEqualityComparer.Instance);
         return (raw, url) =>
         {
