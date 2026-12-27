@@ -196,12 +196,16 @@ internal static class ImageStore
         return await Task.Run(() => DecodeForDisplay(data, resume, name), token);
     }
 
-    // 기존 문서에서 참조한 파일만 검사 실패 시 복사를 생략한다. 파일 접근과 쓰기 오류는 호출자에게 전달한다.
+    // 참조한 파일이 없거나 이미지 검사에 실패하면 복사를 생략한다. 권한 등 다른 입출력 오류는 호출자에게 전달한다.
     private static async Task<byte[]?> ReadForCopy(string path)
     {
-        await using var input = File.OpenRead(path);
-        try { return await ReadOriginal(input, path); }
-        catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException or EndOfStreamException
+        try
+        {
+            await using var input = File.OpenRead(path);
+            return await ReadOriginal(input, path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
+            or InvalidDataException or System.Xml.XmlException or EndOfStreamException
             or ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
         {
             return null;
@@ -225,9 +229,8 @@ internal static class ImageStore
                 // 같은 문서의 기존 경로는 그대로 둔다. 다른 문서로 복사한 그림은 같은 폴더에서도 구분한다.
                 bool sameDocument = comparer.Equals(image.Directory, directory) &&
                     (image.DocumentName == null || comparer.Equals(image.DocumentName, destination.Name));
-                if (image.Data.IsEmpty && (sameDocument || original == null || !File.Exists(original)))
+                if (image.Data.IsEmpty && (sameDocument || original == null))
                     continue;
-                if (directory == null) throw new IOException("이미지가 있는 문서는 로컬 폴더에 저장해 주세요.");
                 if (!paths.TryGetValue(image, out var target))
                 {
                     var bytes = image.Data;
@@ -246,6 +249,7 @@ internal static class ImageStore
                         }
                         bytes = ImmutableCollectionsMarshal.AsImmutableArray(data);
                     }
+                    if (directory == null) throw new IOException("이미지가 있는 문서는 로컬 폴더에 저장해 주세요.");
                     string name = Path.GetFileName(original ?? Uri.UnescapeDataString(image.Target));
                     target = await Store(directory, folderName, name, bytes);
                     paths.Add(image, target);

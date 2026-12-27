@@ -400,6 +400,25 @@ static class FileSafety
         Wait();
         Eq(model.Message, "저장 완료", "사본을 다시 저장할 때 원본 폴더에서 재시도하지 않음");
 
+        // 사본 폴더에만 같은 이름의 그림이 있으면 다시 열기 전부터 그 그림을 표시한다.
+        const string missing = "![없음](없는그림.png)";
+        files.Source = Path.Combine(folder, "누락.md");
+        files.Target = Path.Combine(sub, "사본.md");
+        File.WriteAllText(files.Source, missing);
+        string picture = Path.Combine(sub, "없는그림.png");
+        using (var bitmap = SampleImage(window.Surface, 180, 90)) PngCodec.Save(bitmap, picture);
+        model.LoadFixture();
+        Wait();
+        model.Save();
+        Wait();
+        Eq(model.Message, "저장 완료", "제자리 저장은 없는 그림을 복사 대상으로 세지 않음");
+        model.SaveCopy();
+        Wait();
+        Eq(window.Get("StatusLabel").TextContent, "저장 완료 · 이미지 1개 복사 생략 (없는그림.png)", "누락된 파일명 보고");
+        Eq(File.ReadAllText(files.Target), missing, "누락된 그림의 경로와 설명 유지");
+        Eq(ImageStore.Resolve(model.Editor.Doc.Blocks[0].Content.OnlyImage!, null), picture, "저장 직후 사본 폴더의 그림 참조");
+        Pump(() => window.Surface.GetTextBounds(0, 1).Height == 90);
+
         // 파일이 실제로 있는 폴더에 다른 이름으로 저장하고 정상·손상·중복 참조를 함께 검사한다.
         var good = Convert.FromBase64String("R0lGODlhBAACAIAAAP8AAAAAACwAAAAABAACAAACBwRBEARBEAUAOw==");
         File.WriteAllBytes(Path.Combine(folder, "good.gif"), good);
@@ -417,7 +436,7 @@ static class FileSafety
             | --- |
             | ![손상](broken.gif) |
 
-            ![없음](missing.png) ![외부](https://example.org/remote.svg)
+            ![없음](missing/a.png) ![중복](./missing/a.png) ![외부](https://example.org/remote.svg)
             """;
         files.Source = Path.Combine(folder, "mixed.md");
         files.Target = Path.Combine(folder, "saved.md");
@@ -427,7 +446,7 @@ static class FileSafety
         model.SetSourceMode(true);
         model.SaveCopy();
         Wait();
-        Eq(model.Message, "저장 완료 · 이미지 2개 복사 생략 (bad.svg 외 1개)", "같은 파일은 한 번만 세고 누락·외부 주소는 제외");
+        Eq(model.Message, "저장 완료 · 이미지 3개 복사 생략 (bad.svg 외 2개)", "폴더가 없는 파일도 한 번만 세고 외부 주소는 제외");
         Eq(File.ReadAllText(files.Target), mixed.Replace("(good.gif)", "(saved.assets/good.gif)"),
             "소스 모드에서 정상 이미지 경로만 갱신");
         var assets = Path.Combine(folder, "saved.assets");
