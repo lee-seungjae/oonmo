@@ -84,11 +84,15 @@ internal static class StaticSvg
         return copy;
     });
 
+    internal static SvgDocument Parse(byte[] sanitized)
+    {
+        try { return SvgDocument.Parse(sanitized, Options); }
+        catch (SvgParseException ex) { throw new InvalidDataException("손상된 SVG입니다.", ex); }
+    }
+
     private static T Draw<T>(byte[] sanitized, int? pixelWidth, Func<Bitmap, T> read)
     {
-        SvgDocument svg;
-        try { svg = SvgDocument.Parse(sanitized, Options); }
-        catch (SvgParseException ex) { throw new InvalidDataException("손상된 SVG입니다.", ex); }
+        var svg = Parse(sanitized);
         var bounds = svg.IntrinsicSize;
         if (!(bounds.Width > 0 && bounds.Height > 0 && bounds.Width <= 4096 && bounds.Height <= 4096 &&
             bounds.Width * bounds.Height <= 4_000_000)) throw new InvalidDataException();

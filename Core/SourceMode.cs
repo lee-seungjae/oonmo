@@ -188,7 +188,7 @@ public sealed partial class Editor
             }
             var (index, at) = body.Locate(pos);
             var block = body.Blocks[index];
-            if (!block.IsMermaid || at == 0 || at == block.Length) return pos;
+            if (!block.IsFigure || at == 0 || at == block.Length) return pos;
             return pos - at + (at > block.Length / 2 ? block.Length : 0);
         }
 
@@ -253,7 +253,9 @@ public sealed partial class Editor
                     }
                     continue;
                 }
-                if (block.Kind == Kind.Code && raw.IndexOf('\n', at) is >= 0 and var start) at = start + 1;
+                if (block.IsMath && block.Source is { } math && !math.AsSpan().ContainsAny('\r', '\n'))
+                    at = Math.Min(raw.Length, at + 2);
+                else if (block.Kind == Kind.Code && raw.IndexOf('\n', at) is >= 0 and var start) at = start + 1;
                 foreach (var (from, end, ink) in block.Content.Runs())
                 {
                     var part = block.Text.AsSpan(from, end - from);
@@ -264,7 +266,8 @@ public sealed partial class Editor
                     if (ink.Label is { } label)
                     {
                         // 인용과 목록의 여백은 원문 각 줄에 따로 붙는다.
-                        string syntax = block.Cell == null ? label.Raw : label.Raw.Replace("|", @"\|");
+                        string syntax = block.Source == null ? MathSyntax.Write(label, block.Content, from) : label.Raw;
+                        if (block.Cell != null) syntax = syntax.Replace("|", @"\|");
                         bool firstLine = true;
                         foreach (var line in syntax.EnumerateLines())
                         {

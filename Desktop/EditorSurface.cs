@@ -532,8 +532,8 @@ public sealed partial class EditorSurface
             case PhysicalKey.F2 when Editor.SelectedImage != null:
             case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.SelectedImage != null:
                 Command(Model.ImageCommand); return;
-            case PhysicalKey.F2 when Editor.Current.IsMermaid:
-            case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.Current.IsMermaid:
+            case PhysicalKey.F2 when Editor.Current.IsFigure:
+            case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.Current.IsFigure:
                 Command(() => DiagramRequested?.Invoke()); return;
             case PhysicalKey.Enter or PhysicalKey.NumpadEnter: Editor.Enter(after: ctrl, lineBreak: shift); break;
             case PhysicalKey.Tab when !ctrl && Editor.SourceMode:
@@ -546,7 +546,7 @@ public sealed partial class EditorSurface
                 if (shift) Command(Model.Outdent);
                 else Command(Model.Indent);
                 return;
-            case PhysicalKey.Tab when Editor.Current.Kind == Kind.Code && !Editor.Current.IsMermaid: Editor.Insert("    "); break;
+            case PhysicalKey.Tab when Editor.Current.Kind == Kind.Code && !Editor.Current.IsFigure: Editor.Insert("    "); break;
             case PhysicalKey.Escape: CancelPointer(); Editor.Move(Editor.Caret); break;
             case PhysicalKey.ArrowLeft or PhysicalKey.ArrowRight:
                 bool right = e.PhysicalKey == PhysicalKey.ArrowRight;

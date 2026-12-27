@@ -20,6 +20,7 @@ FrontmatterTests.Model();
 SourceEditing.Model();
 CodeHighlighting.Model();
 Diagrams.Model();
+FormulaTests.Model();
 FileSafety.Model();
 Images.Model();
 ImageCodecs.Run();
@@ -30,7 +31,10 @@ Tables.Model();
 Containers.Legacy();
 Containers.Structure();
 if (Environment.GetEnvironmentVariable("OONMO_TEST_WEBVIEW") == "1")
+{
+    FormulaTests.Native().GetAwaiter().GetResult();
     Diagrams.Native().GetAwaiter().GetResult();
+}
 
 Checks.Run();
 InlineMarkdown.Run();
@@ -101,6 +105,7 @@ RunDesktop((lifetime, window) =>
         return;
     }
     Diagrams.Dialog(lifetime);
+    FormulaTests.Window(lifetime);
     if (args.Contains("--diagrams-only"))
     {
         window.Close();

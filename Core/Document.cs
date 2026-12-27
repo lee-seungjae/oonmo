@@ -205,6 +205,8 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
         IsList ? Marker?.Style ?? Kind.Bullet : Kind.Body;
     public string Text => Content.Text;
     public int Length => Content.Length;
+    public bool IsMath => Kind == Kind.Code && Language.Equals("math", StringComparison.OrdinalIgnoreCase);
+    public bool IsFigure => IsMermaid || IsMath;
     public bool IsMermaid => Kind == Kind.Code && Language.Equals("mermaid", StringComparison.OrdinalIgnoreCase);
     public Block Edit(Rich value)
     {

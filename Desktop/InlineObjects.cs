@@ -29,8 +29,17 @@ public sealed partial class EditorSurface
         return new(at, slot);
     }
 
-    private ObjectRun AddLabel(ParagraphBuilder builder, int at, MarkdownLabel label, float width)
+    private ObjectRun AddLabel(ParagraphBuilder builder, int at, MarkdownLabel label, float width, float em)
     {
+        if (label.Formula is { } tex)
+        {
+            var slot = FormulaSlot(tex, false);
+            var size = new Size(Math.Min(width, slot.Error == null ? 42 : 82), 20);
+            float offset = 16;
+            if (slot.Formula is { } math) (size, offset, _) = math.Inline(width, em);
+            builder.AddPlaceholder(new PlaceholderStyle(size.Width, size.Height, PlaceholderAlignment.Baseline, offset));
+            return new(at, slot);
+        }
         bool note = label.FootnoteId != null;
         bool numbered = label.FootnoteNumber > 0;
         var caption = Engine.CreateLayout(label.Caption, new ParagraphStyle
@@ -78,6 +87,23 @@ public sealed partial class EditorSurface
             }
             var slot = run.Slot!;
             var ink = row.Block.Content.Styles[run.Offset];
+            if (ink.Label?.Formula is { } tex)
+            {
+                LoadFormula(tex, false, slot);
+                if (selected) Fill(rect, SelectionColor);
+                if (slot.Formula is { } math)
+                {
+                    float top = math.Inline(rect.Width, SizeFor(row.Block)).Top;
+                    var size = math.Fit(rect.Width - 4, SizeFor(row.Block));
+                    math.Svg.Draw(dc, new Rect(rect.X + 2, rect.Y + top, size.Width, size.Height));
+                }
+                else using (Clip(rect))
+                {
+                    if (!selected) Round(rect, 4, LabelFill);
+                    Label(slot.Error == null ? "수식" : "수식 오류", rect.Left + 6, rect.Center.Y, 13, CodeInk);
+                }
+                continue;
+            }
             var image = ink.Image!;
             if (slot.Gif is { } gif) ShowGif(slot, image, gif);
             if (slot.Svg != null && resize == null)

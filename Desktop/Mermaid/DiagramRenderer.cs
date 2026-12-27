@@ -41,7 +41,7 @@ internal sealed class DiagramRenderer : IDiagramRenderer
     public Task<DiagramResult> GetAsync(DiagramRequest request, bool preview, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(request.Source))
-            return Task.FromResult(DiagramResult.Failure("빈 Mermaid 블록"));
+            return Task.FromResult(DiagramResult.Failure(request.DisplayMath == null ? "빈 Mermaid 블록" : "빈 수식"));
         if (request.Source.Length > 50000)
             return Task.FromResult(DiagramResult.Failure("원문은 50,000자까지 렌더링할 수 있습니다."));
         var job = new Job(request, token);
@@ -82,19 +82,20 @@ internal sealed class DiagramRenderer : IDiagramRenderer
                 }
                 try
                 {
-                    var key = cache.Key(job.Request);
-                    if (cache.Read(key) is { } png) job.Completion.TrySetResult(new(png));
+                    // 수식은 본문에서 파싱한 SVG를 공유한다. 도표 전용 PNG 캐시와 섞지 않는다.
+                    var key = job.Request.DisplayMath == null ? cache.Key(job.Request) : null;
+                    if (key != null && cache.Read(key) is { } png) job.Completion.TrySetResult(new(png));
                     else
                     {
                         var result = await RenderAsync(job.Request);
-                        if (result.Png != null) cache.Save(key, result.Png);
+                        if (key != null && result.Png != null) cache.Save(key, result.Png);
                         job.Completion.TrySetResult(result);
                     }
                 }
                 catch (Exception)
                 {
                     StopWorker(true);
-                    job.Completion.TrySetResult(DiagramResult.Failure("도표를 표시할 수 없습니다. 다시 시도해 주세요."));
+                    job.Completion.TrySetResult(DiagramResult.Failure("렌더링할 수 없습니다. 다시 시도해 주세요."));
                 }
             }
         }
@@ -154,7 +155,7 @@ internal sealed class DiagramRenderer : IDiagramRenderer
             catch (TimeoutException)
             {
                 StopWorker(true);
-                return DiagramResult.Failure("렌더링 시간이 초과되었습니다. 도표를 줄이거나 다시 시도하세요.");
+                return DiagramResult.Failure("렌더링 시간이 초과되었습니다. 내용을 줄이거나 다시 시도하세요.");
             }
             catch (Exception) when (!lifetime.IsCancellationRequested)
             {
@@ -177,6 +178,7 @@ internal sealed class DiagramRenderer : IDiagramRenderer
         var data = new byte[Math.Abs(size)];
         await pipe.ReadExactlyAsync(data);
         if (size < 0) return DiagramResult.Failure(Encoding.UTF8.GetString(data));
+        if (request.DisplayMath != null) return new(null, MathJson: data);
         if (!DiagramCache.IsPng(data)) throw new InvalidDataException();
         return new(data);
     }

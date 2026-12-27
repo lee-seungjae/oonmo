@@ -6,6 +6,7 @@ public sealed partial class EditorSurface
     {
         public CancellationTokenSource? Pending;
         public Bitmap? Image;
+        public FormulaPicture? Formula;
         public byte[]? Svg;
         public GifPlayback? Gif;
         public GifPlayback.Position? Resume;
@@ -27,6 +28,7 @@ public sealed partial class EditorSurface
     }
 
     private readonly Dictionary<Block, FigureSlot> figures = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(string Source, bool Display), FigureSlot> formulas = [];
     private readonly Dictionary<DocumentImage, FigureSlot> images = [];
     private readonly Dictionary<FigureSlot, int> svgWidths = [];
 
@@ -60,6 +62,8 @@ public sealed partial class EditorSurface
 
     private void ReleaseImages()
     {
+        foreach (var slot in formulas.Values) slot.Dispose();
+        formulas.Clear();
         foreach (var slot in images.Values) slot.Dispose();
         images.Clear();
         playingGifs.Clear();
@@ -90,6 +94,25 @@ public sealed partial class EditorSurface
                 InvalidateImage(slot);
             }
         }
+        if (formulas.Count > 0)
+        {
+            var used = new HashSet<(string, bool)>();
+            foreach (var block in Editor.Doc.Blocks)
+            {
+                if (block.IsMath) used.Add((block.Text, true));
+                if (!block.Content.HasObjects) continue;
+                foreach (var (_, _, ink) in block.Content.Runs())
+                    if (ink.Label?.Formula is { } tex) used.Add((tex, false));
+            }
+            var removed = formulas.Keys.Where(key => !used.Contains(key)).ToArray();
+            foreach (var key in removed)
+            {
+                formulas[key].Dispose();
+                formulas.Remove(key);
+            }
+            // 실행 취소로 같은 블록이 돌아오면 새 수식 슬롯을 연결한다.
+            if (removed.Length > 0) ClearLayoutCache();
+        }
         if (figures.Count == 0) return;
         var current = new HashSet<Block>(Editor.Doc.Blocks.Where(b => b.IsMermaid), ReferenceEqualityComparer.Instance);
         foreach (var key in figures.Keys.Where(b => !current.Contains(b)).ToArray())
@@ -99,8 +122,15 @@ public sealed partial class EditorSurface
         }
     }
 
+    private FigureSlot FormulaSlot(string source, bool display)
+    {
+        if (!formulas.TryGetValue((source, display), out var slot)) formulas[(source, display)] = slot = new();
+        return slot;
+    }
+
     private FigureSlot? SlotFor(Block b)
     {
+        if (b.IsMath) return FormulaSlot(b.Text, true);
         if (!b.IsMermaid) return null;
         if (!figures.TryGetValue(b, out var slot)) figures[b] = slot = new FigureSlot();
         return slot;
@@ -114,6 +144,52 @@ public sealed partial class EditorSurface
             cache.Remove(block);
         }
         arranged = null;
+    }
+
+    // 실제로 그릴 때만 요청한다. 같은 원문을 가진 모든 위치가 진행 중인 작업과 결과를 공유한다.
+    private async void LoadFormula(string source, bool display, FigureSlot slot)
+    {
+        if (slot.Pending != null || slot.Formula != null || slot.Error != null) return;
+        using var pending = new CancellationTokenSource();
+        slot.Pending = pending;
+        try
+        {
+            await Task.Yield();
+            if (pending.IsCancellationRequested) return;
+            var result = await DiagramRenderer.GetAsync(new(source, DisplayMath: display), false, pending.Token);
+            if (pending.IsCancellationRequested) return;
+            if (result.MathJson is { } data)
+            {
+                var picture = await Task.Run(() => FormulaPicture.Read(data), pending.Token);
+                if (!pending.IsCancellationRequested) slot.Formula = picture;
+            }
+            else slot.Error = result.Error ?? "수식을 표시할 수 없습니다.";
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { return; }
+        catch (Exception) { if (!pending.IsCancellationRequested) slot.Error = "수식을 표시할 수 없습니다."; }
+        finally { if (slot.Pending == pending) slot.Pending = null; }
+        if (pending.IsCancellationRequested) return;
+        InvalidateFormula(source, display, slot);
+    }
+
+    internal void UseFormula(string source, bool display, FormulaPicture picture)
+    {
+        var slot = FormulaSlot(source, display);
+        slot.Pending?.Cancel();
+        slot.Formula = picture;
+        slot.Error = null;
+        InvalidateFormula(source, display, slot);
+    }
+
+    private void InvalidateFormula(string source, bool display, FigureSlot slot)
+    {
+        if (display)
+        {
+            foreach (var block in cache.Keys.Where(b => b.IsMath && b.Text == source).ToArray()) cache.Remove(block);
+            arranged = null;
+        }
+        else InvalidateImage(slot);
+        Refresh(follow: false);
     }
 
     private async void LoadFigure(Block block, FigureSlot slot, DocumentImage? image = null)
@@ -228,7 +304,7 @@ public sealed partial class EditorSurface
     private int? FigureAt(Point point)
     {
         EnsureRows();
-        if (figures.Count == 0) return null;
+        if (figures.Count == 0 && formulas.Count == 0) return null;
         int index = rows.FindIndex(r => r.Figure != null && r.Box.Contains(point));
         return index >= 0 ? index : null;
     }
@@ -238,6 +314,27 @@ public sealed partial class EditorSurface
         var b = row.Block;
         var rect = row.Box;
         var empty = string.IsNullOrWhiteSpace(b.Text);
+        bool selected = Editor.HasSelection && Editor.Start <= row.Start && Editor.End >= row.Start + b.Length;
+        if (b.IsMath)
+        {
+            if (!empty) LoadFormula(b.Text, true, slot);
+            if (selected) Round(rect, 5, SelectionColor);
+            if (slot.Formula is { } math)
+            {
+                var size = math.Fit(rect.Width);
+                math.Svg.Draw(dc, new Rect(rect.Center.X - size.Width / 2, rect.Center.Y - size.Height / 2, size.Width, size.Height));
+            }
+            else using (Clip(rect))
+            {
+                if (slot.Error != null)
+                {
+                    Label("수식 오류  ·  " + slot.Error.Split('\n')[0], rect.Left + 12, rect.Top + 18, 13, CodeInk);
+                    row.Layout.Paint(dc, new Point(rect.Left + 12, rect.Top + 38));
+                }
+                else Label(empty ? "빈 수식  ·  더블클릭하여 편집" : "수식 조판 중…", rect.Left + 12, rect.Center.Y, 14, Accent);
+            }
+            return;
+        }
         if (!empty && slot.Pending == null && slot.Image == null && slot.Error == null) LoadFigure(b, slot);
         using (Clip(rect))
         {
@@ -254,7 +351,6 @@ public sealed partial class EditorSurface
                     rect.X + 16, rect.Center.Y, 14, Accent);
             }
         }
-        bool selected = Editor.HasSelection && Editor.Start <= row.Start && Editor.End >= row.Start + b.Length;
         dc.StrokeRoundRect(new(rect, 5), selected ? Accent : Border, new(selected ? 2 : 1));
     }
 }

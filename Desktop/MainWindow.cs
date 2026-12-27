@@ -47,9 +47,16 @@ internal sealed partial class MainWindow : WindowView
         Model.HeadingRequested += Surface.RevealHeading;
         Model.EditorChanged += () => { if (panel is "Link" or "AlertMenu") Dismiss(); };
         Surface.AlertRequested += ShowAlertMenu;
-        Surface.DiagramRequested += ShowDiagram;
-        Surface.LabelRequested += () => Model.EditLabel((label, apply) =>
-            Dialog<bool>(new LabelDialog(label, apply)));
+        Surface.DiagramRequested += () =>
+        {
+            if (Model.Editor.Current.IsMath) ShowFormula(true);
+            else ShowDiagram();
+        };
+        Surface.LabelRequested += () =>
+        {
+            if (Model.Editor.SelectedLabel?.Formula != null) ShowFormula(false);
+            else Model.EditLabel((label, apply) => Dialog<bool>(new LabelDialog(label, apply)));
+        };
         Surface.PropertyPressed += PropertyPressed;
         Model.ImageRequested += () => Model.EditImage(image =>
             Dialog<DocumentImage?>(new ImageDialog(image, Model.ImageDirectory, Model.Dialogs, Model.RemoteImages)));
@@ -124,6 +131,13 @@ internal sealed partial class MainWindow : WindowView
     }
 
     internal Task<bool> ConfirmDiscard() => Dialog<bool>(new DiscardDialog());
+
+    private void ShowFormula(bool display) => Model.EditFormula(display, (source, apply) =>
+        Dialog<bool>(new FormulaDialog(Surface.DiagramRenderer, source, display, (text, picture) =>
+        {
+            apply(text);
+            if (picture != null) Surface.UseFormula(text, display, picture);
+        })));
 
     private void ShowDiagram() => Model.EditDiagram(async source =>
     {

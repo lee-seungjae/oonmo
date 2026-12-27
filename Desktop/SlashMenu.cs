@@ -25,6 +25,8 @@ internal sealed partial class MainWindow
         new("Table", "표", "", "table 테이블"),
         new("Details", "접기", "", "details summary toggle 접기 블록"),
         new("Image", "이미지", "", "image picture 그림 사진"),
+        new("DisplayMath", "독립 수식", "$$", "math formula 수학"),
+        new("InlineMath", "인라인 수식", "$", "inline math formula 수학"),
         new("Mermaid", "Mermaid 다이어그램", "", "diagram 머메이드")
     ];
 
@@ -120,6 +122,8 @@ internal sealed partial class MainWindow
                 case "Table": ShowTableTools(); break;
                 case "Details": Model.Editor.InsertDetails(); break;
                 case "Image": Model.ImageCommand(); break;
+                case "DisplayMath": ShowFormula(true); break;
+                case "InlineMath": ShowFormula(false); break;
                 case "Mermaid": ShowDiagram(); break;
             }
         });

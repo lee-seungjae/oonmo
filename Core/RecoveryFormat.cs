@@ -178,6 +178,7 @@ public static class RecoveryFormat
                         null => null,
                         _ when r.Image != null => throw new InvalidDataException(),
                         { } markup when b.Kind == Kind.Definition && Markdown.IsDefinition(markup) => Markdown.DefinitionLabel(markup),
+                        { } markup when MathSyntax.Inline(markup, 0) is { } math && math.Raw == markup => math,
                         { } markup when Footnotes.At(markup, 0) is { } note && note.Raw == markup => note,
                         { } markup when markup.StartsWith("<!--", StringComparison.Ordinal) && markup.Length >= 7 &&
                             markup.IndexOf("-->", 4, StringComparison.Ordinal) == markup.Length - 3 => new(markup),

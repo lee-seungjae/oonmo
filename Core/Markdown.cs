@@ -528,6 +528,11 @@ public static partial class Markdown
                     i = Math.Min(stop, end - 1);
                     if (stop == end) fenceEnds?.Add(lines[i].Start + lines[i].Raw.Length);
                 }
+                else if (!taskLine && MathSyntax.Display(Raw, i, end, out int lastMath) is { } formula)
+                {
+                    block = new(Kind.Code, Rich.Plain(formula), "", Language: "math");
+                    i = lastMath;
+                }
                 else if (!taskLine && BlockCommentEnd(i, end) is >= 0 and var close)
                 {
                     i = close;
@@ -659,7 +664,7 @@ public static partial class Markdown
     // 이미 열려 있는 목록의 다음 형제나 빈 줄 뒤에서 시작하는 목록에는 이 제한이 없다.
     private static bool Interrupts(string text, bool inParagraph = false)
     {
-        if (Rule.IsMatch(text) || Fence.IsMatch(text) || TableBoundary.IsMatch(text) && !IsImageLine(text))
+        if (Rule.IsMatch(text) || Fence.IsMatch(text) || MathSyntax.DisplayStart(text) || TableBoundary.IsMatch(text) && !IsImageLine(text))
             return true;
         var prefix = Prefix.Match(text);
         if (!inParagraph || !prefix.Groups["gap"].Success) return prefix.Success;
@@ -1231,7 +1236,7 @@ public static partial class Markdown
         if (right.Path.Shared() == right.Path.Length && OuterGapStart(left, right.Path.Length) > 0) return false;
         // 줄 첫머리에서 시작한 주석은 닫는 기호가 나온 줄에서 블록도 끝난다.
         if (left.Leaf == Kind.Body && left.Length > 0 &&
-            left.Content.Styles[0] is { Label: { IsDefinition: false, FootnoteId: null }, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
+            left.Content.Styles[0] is { Label: { IsDefinition: false, FootnoteId: null, Formula: null }, Marks: Mark.Plain, HasLinkSyntax: false, IsKeycap: false })
             return false;
         // 참조 정의는 문단을 끊지 못한다. 인용이나 목록 안에서도 같은 단계에 빈 줄을 둔다.
         if (right.Leaf == Kind.Definition && right.Path.Shared() == right.Path.Length &&
@@ -1425,7 +1430,7 @@ public static partial class Markdown
         }
     }
 
-    private static int LongestRun(string text, char marker)
+    internal static int LongestRun(string text, char marker)
     {
         int longest = 0, length = 0;
         foreach (char c in text)
@@ -1660,7 +1665,7 @@ public static partial class Markdown
             Update(marks, newKey);
             output.Clear();
             if (autoUrl != null) output.Append('<').Append(autoUrl).Append('>');
-            else if (ink.Label is { } label) output.Append(label.Raw);
+            else if (ink.Label is { } label) output.Append(MathSyntax.Write(label, rich, a));
             else if (ink.Image is { Reference: { } rawImage, Width: null })
             {
                 RecordShortcut(rawImage, 1);
@@ -1735,6 +1740,12 @@ public static partial class Markdown
                             i = end - 1;
                             continue;
                         }
+                    }
+                    // 문자로 입력한 달러가 저장 뒤 수식의 시작이 되지 않게 한다.
+                    if (c == '$' && MathSyntax.NeedsProtection(rich, a + i))
+                    {
+                        output.Append(MathSyntax.LiteralDollar);
+                        continue;
                     }
                     if (EscapesLiteral(s, i)) output.Append('\\');
                     if ("\\*`_~[]".Contains(c) ||

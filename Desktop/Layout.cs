@@ -66,6 +66,7 @@ public sealed partial class EditorSurface
         }
 
         public float Height => Figure == null ? Layout.Height :
+            Figure.Formula is { } math ? math.Fit(Width).Height + 12 :
             Figure.Error != null ? Layout.Height + 50 : Figure.Ratio > 0 ? MathF.Ceiling(Width * Figure.Ratio) : 62;
         public float Bottom => CellHeight == 0 ? Y + Height : CellBox.Bottom;
         public float MarkerY => Entry.Objects.Length == 0 ? Y + Layout.GetLine(0).Height / 2 : Y + Layout.GetLine(0).Baseline - 6;
@@ -331,9 +332,9 @@ public sealed partial class EditorSurface
             if (escape) Extras().AddSuffix(end, builder, '\\');
         }
 
-        if (block.IsMermaid)
+        if (block.IsFigure)
         {
-            if (figures[block].Error != null)
+            if (SlotFor(block)?.Error != null)
                 builder.AddText(block.Length > 50000 ? block.Text[..1000] + "…" : block.Text);
         }
         else if (block.Kind == Kind.Code) CodeHighlight.Add(builder, block, style);
@@ -344,7 +345,7 @@ public sealed partial class EditorSurface
             if (inline && (start == 0 || !SameBox(block.Content.Styles[start - 1], ink)))
                 Extras().AddSpace(start, builder, ink.IsKeycap);
             if (ink.Label is { } label)
-                (runs ??= []).Add(AddLabel(builder, start, label, width));
+                (runs ??= []).Add(AddLabel(builder, start, label, width, SizeFor(block)));
             else if (ink.Image is { } image)
             {
                 runs ??= [];
@@ -509,7 +510,7 @@ public sealed partial class EditorSurface
             for (int i = 0; i < rows.Count; i++) rows[i] = rows[i] with { Y = rows[i].Y - offset };
         // 멀어진 그림은 높이만 유지한다. 다시 보이면 디스크 캐시에서 읽는다.
         foreach (var row in rows)
-            if (row.Figure != null && (row.Bottom < -size.Height || row.Y > size.Height * 2))
+            if (row.Block.IsMermaid && row.Figure != null && (row.Bottom < -size.Height || row.Y > size.Height * 2))
                 row.Figure.Dispose();
         if (images.Count > 0)
         {

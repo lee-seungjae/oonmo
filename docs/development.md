@@ -11,7 +11,7 @@ dotnet build Oonmo.slnx
 dotnet run --project Desktop
 ```
 
-oonmo는 운영체제에 설치된 글꼴을 사용합니다. Linux에서는 Noto Sans CJK KR을 권장합니다. Mermaid를 표시하려면 [사용 설명서](user-guide.md)의 **Mermaid 다이어그램** 항목에서 운영체제별 웹 런타임을 확인하세요.
+oonmo는 운영체제에 설치된 글꼴을 사용합니다. Linux에서는 Noto Sans CJK KR을 권장합니다. Mermaid와 수식을 표시하려면 [사용 설명서](user-guide.md)의 **Mermaid 다이어그램** 항목에서 운영체제별 웹 런타임을 확인하세요.
 
 ### Native AOT 게시
 
@@ -21,7 +21,7 @@ oonmo는 운영체제에 설치된 글꼴을 사용합니다. Linux에서는 Not
 dotnet publish Desktop/Oonmo.csproj -c Release -r win-x64
 ```
 
-`Desktop/bin/Release/net10.0/win-x64/publish/`에서 `Oonmo.exe`를 실행합니다. 배포할 때는 `Mermaid/Web/`과 라이선스 파일도 함께 복사하세요. `.pdb`는 디버깅용이므로 생략할 수 있습니다. 실행할 PC에 .NET 런타임을 따로 설치할 필요는 없습니다. Mermaid를 표시하려면 WebView2 런타임이 필요합니다.
+`Desktop/bin/Release/net10.0/win-x64/publish/`에서 `Oonmo.exe`를 실행합니다. 배포할 때는 `Mermaid/Web/`과 라이선스 파일도 함께 복사하세요. `.pdb`는 디버깅용이므로 생략할 수 있습니다. 실행할 PC에 .NET 런타임을 따로 설치할 필요는 없습니다. Mermaid와 수식을 표시하려면 WebView2 런타임이 필요합니다.
 
 새 JSON 형식은 해당 프로젝트의 [CoreJson](../Core/CoreJson.cs) 또는 [DesktopJson](../Desktop/DesktopJson.cs)에 등록하고 생성된 형식 정보를 사용하세요. 기존 형식과 다른 직렬화 옵션이 필요하면 별도 컨텍스트를 사용하세요.
 
@@ -54,7 +54,7 @@ dotnet run --project Tests
 전체 검사에 다음 항목을 추가하려면 해당 환경 변수를 설정한 뒤 `dotnet run --project Tests`를 실행합니다.
 
 - `OONMO_TEST_IPC=1`로 설정하면 별도 프로세스에서 실행 중인 앱에 파일 열기 요청을 보냅니다.
-- `OONMO_TEST_WEBVIEW=1`로 설정하면 실제 웹 엔진으로 Mermaid를 검사합니다. 화면을 사용할 수 있는 환경이 필요합니다.
+- `OONMO_TEST_WEBVIEW=1`로 설정하면 실제 웹 엔진으로 수식과 Mermaid를 검사합니다. 화면을 사용할 수 있는 환경이 필요합니다.
 
 ### README 편집 화면 갱신
 
@@ -83,6 +83,12 @@ dotnet run --project Desktop -- --software
 - 본문은 [EditorSurface](../Desktop/EditorSurface.cs)가 직접 그립니다. 클릭과 드래그, 캐럿, 한글 조합 위치에는 본문을 그릴 때 계산한 `AwAUI.Text.TextLayout`을 사용합니다. 이미지 디코딩과 정적 SVG 배지 렌더링에는 `AwAUI.Imaging`과 `AwAUI.Svg`를 사용합니다.
 
 [줄바꿈과 공백 비교 문서](github-line-breaks.md)를 oonmo와 GitHub에서 열어 본문 배치를 대조할 수 있습니다.
+
+### 수식 렌더링
+
+`Desktop/Mermaid/Web/mathjax`에는 [MathJax 4.1.3](https://www.npmjs.com/package/mathjax/v/4.1.3)의 `tex-svg.js`와 `input/tex/extensions/begingroup.js`, [mathjax-newcm-font 4.1.3](https://www.npmjs.com/package/@mathjax/mathjax-newcm-font/v/4.1.3)의 `svg/dynamic` 파일을 함께 배포합니다. 두 패키지는 [Apache 2.0 라이선스](../Desktop/Mermaid/Web/mathjax/MathJax-LICENSE.txt)를 따릅니다. 글리프는 로컬 경로에서만 요청하며 매크로는 한 식 안에서만 유효합니다. 수식은 파싱한 SVG를 창의 메모리에 보관합니다.
+
+`OONMO_TEST_WEBVIEW=1`과 함께 `OONMO_MATH_IMAGES`에 기존 폴더 경로를 지정하면 실제 워커의 SVG를 사용한 본문과 미리보기 화면이 저장됩니다.
 
 ### Mermaid 렌더링
 

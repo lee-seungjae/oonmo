@@ -120,6 +120,18 @@ public static partial class Markdown
                 continue;
             }
             char c = text[i];
+            if (!inAlt && c == '$' && MathSyntax.Inline(text, i) is { } math)
+            {
+                Add(math.AsRich(parent));
+                i += math.Raw.Length;
+                continue;
+            }
+            if (c == '<' && text.AsSpan(i).StartsWith(MathSyntax.LiteralDollar))
+            {
+                Add(Rich.Plain("$", parent));
+                i += MathSyntax.LiteralDollar.Length;
+                continue;
+            }
             if (c == '<' && scanner.CommentEnd(i) is int commentEnd)
             {
                 // 주석 내부는 서식, 링크, 이미지로 해석하지 않는다.
@@ -460,6 +472,10 @@ public static partial class Markdown
         private int LiteralEnd(int start)
         {
             if (EscapedPunctuation(text, start)) return start + 2;
+            if (!inAlt && text[start] == '$' && MathSyntax.Inline(text, start) is { } math)
+                return start + math.Raw.Length;
+            if (text[start] == '<' && text.AsSpan(start).StartsWith(MathSyntax.LiteralDollar))
+                return start + MathSyntax.LiteralDollar.Length;
             if (text[start] == '<')
             {
                 if (CommentEnd(start) is int commentEnd) return commentEnd;

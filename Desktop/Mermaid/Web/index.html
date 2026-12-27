@@ -6,7 +6,9 @@
 html, body { margin: 0; overflow: hidden; }
 #chart { width: 710px; transform: scale(2); transform-origin: top left; }
 #chart > svg { display: block; margin: auto; max-width: 100%; height: auto; }
+#math { position: absolute; visibility: hidden; white-space: nowrap; font: 16px "Segoe UI", "Noto Sans", sans-serif; }
+#baseline { display: inline-block; height: 0; width: 1px; vertical-align: baseline; }
 </style>
-<script defer src="mermaid.min.js"></script>
+<script defer src="math.js"></script>
 <script defer src="render.js"></script>
-</head><body><div id="chart"></div></body></html>
+</head><body><div id="chart"></div><div id="math"><span id="baseline"></span></div></body></html>

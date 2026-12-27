@@ -100,6 +100,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     {
         get
         {
+            if (Editor.SelectedLabel?.Formula != null || Editor.Current.IsMath && Editor.HasSelection) return "수식 선택";
             if (Editor.SelectedImage != null) return "이미지 선택";
             if (Editor.SelectedLabel?.FootnoteId is { } id) return $"각주 [^{id}] 선택";
             if (Editor.Current.Note is { } note) return $"각주 [^{note.Id}]";
@@ -135,7 +136,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool Number => Editor.Current.Marker?.Style == Kind.Number;
     public bool TaskList => Editor.Current.Marker?.Style == Kind.Task;
     public bool Quote => Editor.Current.Quoted;
-    public string ParagraphStyle => Editor.Current.IsMermaid ? "Mermaid" :
+    public string ParagraphStyle => Editor.Current.IsMath ? "독립 수식" : Editor.Current.IsMermaid ? "Mermaid" :
         Editor.Current is { Kind: Kind.Quote, Alert: not null } ? "알림" : Title(Editor.Current.Kind);
     public string DiagramAction => Editor.Current.IsMermaid ? "Mermaid 편집" : "Mermaid 삽입";
     public string ImageAction => Editor.SelectedImage != null ? "이미지 편집" : "이미지 삽입";
@@ -170,6 +171,12 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         if (position.HasValue) Editor.Move(position.Value);
         Editor.InsertImages(images);
     }
+    internal void EditFormula(bool display, Func<string, Action<string>, Task> dialog) => Run(async () =>
+    {
+        string source = display ? Editor.Current.IsMath ? Editor.Current.Text : "" : Editor.SelectedLabel?.Formula ?? "";
+        await dialog(source, text => Editor.ApplyMath(text, display));
+    });
+
     internal void EditDiagram(Func<string, Task<string?>> dialog) => Run(async () =>
     {
         var block = Editor.Current;
@@ -327,7 +334,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     {
         // 입력 조합을 확정한 뒤 편집 중인 블록에서 코드만 읽는다.
         if (SourceMode || (uint)index >= Editor.Doc.Blocks.Count ||
-            Editor.Doc.Blocks[index] is not { Kind: Kind.Code, IsMermaid: false } block) return;
+            Editor.Doc.Blocks[index] is not { Kind: Kind.Code, IsFigure: false } block) return;
         if (Clipboard is not { } clipboard) throw new IOException("클립보드에 쓸 수 없습니다.");
         await selection.WriteText(clipboard, block.Text);
         copied();

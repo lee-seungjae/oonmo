@@ -70,7 +70,7 @@ internal sealed partial class MainWindow
         {
             "PropertyMenu" => (205, 292),
             "AlertMenu" => (198, 206),
-            "Link" => (356, 270), "Table" => (336, 304), _ => (166, 362)
+            "Link" => (356, 270), "Table" => (336, 304), _ => (184, 436)
         };
         var size = Root!.ViewportSize;
         float x = Math.Clamp(anchor.X, 8, Math.Max(8, size.Width - w - 8));
@@ -112,6 +112,13 @@ internal sealed partial class MainWindow
                     box.Children.Add(ActionButton(kind.ToString(), title, () => { Dismiss(); Model.SetStyle(kind); },
                         enabled: kind == Kind.Body || canFormatBlock, picked: Model.Editor.Current.Kind == kind));
                 }
+                bool inline = Model.Editor.SelectedLabel?.Formula != null;
+                bool display = Model.Editor.Current.IsMath;
+                box.Children.Add(ActionButton("InlineMath", inline ? "인라인 수식 편집" : "인라인 수식 삽입",
+                    () => { Dismiss(); ShowFormula(false); }, enabled: inline || Model.Editor.CanInsertMath));
+                box.Children.Add(ActionButton("DisplayMath", display ? "독립 수식 편집" : "독립 수식 삽입",
+                    () => { Dismiss(); ShowFormula(true); }, enabled: display ||
+                        !Model.InTable && !Model.InSummary && Model.Editor.Current.Note == null && !Model.Editor.HasSelection));
                 box.Children.Add(ActionButton("Mermaid", Model.DiagramAction, () => { Dismiss(); ShowDiagram(); },
                     enabled: Model.Editor.Current.Note == null));
                 break;

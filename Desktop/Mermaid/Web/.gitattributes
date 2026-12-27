@@ -1,1 +1,2 @@
 mermaid.min.js -text -diff linguist-vendored
+mathjax/**/*.js -text -diff linguist-vendored

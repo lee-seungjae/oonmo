@@ -186,7 +186,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
         // 본문에서는 그림 안의 원문을 부분 선택하거나 보이지 않는 위치에 입력하지 않는다.
         static int Edge(Block block, int pos, int offset, bool right) =>
-            block.IsMermaid && offset > 0 && offset < block.Length
+            block.IsFigure && offset > 0 && offset < block.Length
                 ? pos - offset + (right ? block.Length : 0) : pos;
         (anchor, caret) = (Edge(first, anchor, a, anchor > caret), Edge(last, caret, b, caret > anchor));
         if (i != j && (first.Cell != null || last.Cell != null))
@@ -236,19 +236,41 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(new(doc, doc.Text.Length, doc.Text.Length));
     }
 
-    public void ApplyMermaid(string source)
+    public void ApplyMermaid(string source) => ApplyFigure(source, "mermaid");
+
+    public bool CanInsertMath => !SourceMode && !HasSelection && Current.Kind is not
+        (Kind.Code or Kind.Rule or Kind.Summary or Kind.Definition) && !Style.Has(Mark.Code);
+
+    public void ApplyMath(string source, bool display)
+    {
+        if (SourceMode || Composition != null) return;
+        if (display)
+        {
+            if (Current.Cell == null) ApplyFigure(source, "math");
+            return;
+        }
+        if (SelectedLabel?.Formula != null) { EditLabel(source); return; }
+        if (!CanInsertMath) return;
+        var label = MathSyntax.Create(CleanInput(source));
+        var (index, at) = Doc.Locate(Caret);
+        var value = Current.Content;
+        var block = Current.Edit(value.Slice(0, at) + label.AsRich(Style) + value.Tail(at));
+        Apply(new(Doc.Change(index, 1, block), Caret + 1, Caret + 1));
+    }
+
+    private void ApplyFigure(string source, string language)
     {
         if (SourceMode || Current.Kind is Kind.Summary or Kind.Footnote) return;
         source = CleanInput(source).ReplaceLineEndings("\n");
         var block = Current;
-        if (block.IsMermaid)
+        if (block.IsFigure && block.Language.Equals(language, StringComparison.OrdinalIgnoreCase))
         {
             if (block.Text == source) return;
             int at = Doc.Start(Row);
             Apply(new(Doc.Change(Row, 1, block.Edit(Rich.Plain(source))), at, at + source.Length));
             return;
         }
-        var diagram = new Block(Kind.Code, Rich.Plain(source), "", Language: "mermaid");
+        var diagram = new Block(Kind.Code, Rich.Plain(source), "", Language: language);
         if (Doc.Blocks[Doc.Locate(Start).Index].Kind == Kind.Code)
         {
             int at = Doc.Start(Row) + block.Length + 1;
@@ -409,14 +431,14 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     }
 
     // 도표는 한 덩어리로 선택된다. 양 끝에 걸쳤을 뿐 선택에 포함되지 않은 도표는 제외한다.
-    private (int First, int From, int Last, int To) TrimDiagramEdges(int first, int from, int last, int to)
+    private (int First, int From, int Last, int To) TrimFigureEdges(int first, int from, int last, int to)
     {
-        if (first < last && from == Doc.Blocks[first].Length && Doc.Blocks[first].IsMermaid)
+        if (first < last && from == Doc.Blocks[first].Length && Doc.Blocks[first].IsFigure)
         {
             first++;
             from = 0;
         }
-        if (first < last && to == 0 && Doc.Blocks[last].IsMermaid)
+        if (first < last && to == 0 && Doc.Blocks[last].IsFigure)
             to = Doc.Blocks[--last].Length;
         return (first, from, last, to);
     }
@@ -481,7 +503,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (j, b) = doc.Locate(to);
         var first = doc.Blocks[i];
         var last = doc.Blocks[j];
-        var range = TrimDiagramEdges(i, a, j, b);
+        var range = TrimFigureEdges(i, a, j, b);
         if (SelectsWholeDetails(i, a, j, b))
         {
             // 제목에서 접기 한 단계만 벗긴다. 양 끝에 남은 글자가 없으므로
@@ -503,7 +525,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             var blank = new Block(Kind.Body, Rich.Plain(""), last.Eol) { Path = first.Path };
             return new(doc.Change(i, j - i + 1, blank), from, from);
         }
-        else if (i < j && !first.IsMermaid && !last.IsMermaid &&
+        else if (i < j && !first.IsFigure && !last.IsFigure &&
             (first.Kind is Kind.Code or Kind.Definition or Kind.Summary or Kind.Footnote ||
                 last.Kind is Kind.Code or Kind.Definition or Kind.Summary or Kind.Footnote))
         {
@@ -526,7 +548,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         int insertion = from;
         if (i < j && (range.First != i || range.Last != j))
         {
-            if (range.First == j && last.IsMermaid && b == 0)
+            if (range.First == j && last.IsFigure && b == 0)
             {
                 if (text.Length == 0) return Snapshot;
                 var between = new Block(Kind.Body, Rich.Plain(text), ParagraphGap);
@@ -549,9 +571,9 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
             first = first.As(Kind.Body);
         }
-        if (first.IsMermaid && from == to)
+        if (first.IsFigure && from == to)
             return InsertBesideBlock(doc, i, a < first.Length, [new(Kind.Body, Rich.Plain(text), "")]);
-        if (first.IsMermaid) first = first.As(Kind.Body);
+        if (first.IsFigure) first = first.As(Kind.Body);
         var prefix = first.Content.Slice(0, a);
         var suffix = last.Content.Tail(b);
         var blocks = new List<Block>();
@@ -649,7 +671,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         var (first, from) = Doc.Locate(Start);
         var (last, to) = Doc.Locate(End);
-        (first, from, last, to) = TrimDiagramEdges(first, from, last, to);
+        (first, from, last, to) = TrimFigureEdges(first, from, last, to);
         // 정의 양쪽의 줄 경계까지 선택했을 때 빈 문단이나 바깥 인용을 덧붙이지 않는다.
         if (first < last && from == Doc.Blocks[first].Length && Doc.Blocks[first + 1].Leaf == Kind.Definition)
         {
@@ -750,7 +772,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
         // 탭과 공백만 있으면 파서가 빈 줄로 건너뛰므로 그대로 입력한다.
         if (!text.AsSpan().ContainsAnyExcept(' ', '\t') ||
-            Doc.Blocks[Doc.Locate(Start).Index] is { Kind: Kind.Code, IsMermaid: false })
+            Doc.Blocks[Doc.Locate(Start).Index] is { Kind: Kind.Code, IsFigure: false })
         {
             Insert(text, false);
             return;
@@ -865,7 +887,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
                 if (k > 0 && !pictures) content += Rich.Plain(part.Cell is { Column: > 0 } ? "\t" : "\n");
                 content += CellFragment(part);
             }
-            (i, a, j, b) = TrimDiagramEdges(i, a, j, b);
+            (i, a, j, b) = TrimFigureEdges(i, a, j, b);
             Apply(ReplaceCells(i, a, j, b, content));
             return;
         }
@@ -880,14 +902,14 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         bool images = separateFirst && separateLast && paste.Blocks.All(block => block.IsImageParagraph);
         // 도표 끝부터 뒤 블록 끝까지 그림으로 교체하면 도표는 남고 그림과 설명은 같은 항목을 잇는다.
         // 마지막 블록에 글자가 남으면 아래의 일반 붙여넣기에서 뒷부분을 다시 연결한다.
-        bool afterDiagram = images && first.IsMermaid && a > 0 && a == first.Length;
-        if (!HasSelection && first.IsMermaid || afterDiagram && b == last.Length)
+        bool afterFigure = images && first.IsFigure && a > 0 && a == first.Length;
+        if (!HasSelection && first.IsFigure || afterFigure && b == last.Length)
         {
             Apply(InsertBesideBlock(Doc, i, a < first.Length, blocks, separateLast, removeAfter: j - i));
             return;
         }
         bool afterRule = !HasSelection && first.Kind == Kind.Rule;
-        bool insertAfter = afterRule || images && first is { Kind: Kind.Code, IsMermaid: false } ||
+        bool insertAfter = afterRule || images && first is { Kind: Kind.Code, IsFigure: false } ||
             (images || focusTable) && !HasSelection && first.IsList && a == first.Length && Doc.SubtreeEnd(i) > i + 1;
         if (insertAfter)
         {
@@ -897,8 +919,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             first = last = Doc.Blocks[i];
             a = b = first.Length;
         }
-        else if (first is { Kind: Kind.Code, IsMermaid: false }) { Insert(paste.PlainText, false); return; }
-        if (first.IsMermaid && a == 0 && End > Start) first = first.As(Kind.Body);
+        else if (first is { Kind: Kind.Code, IsFigure: false }) { Insert(paste.PlainText, false); return; }
+        if (first.IsFigure && a == 0 && End > Start) first = first.As(Kind.Body);
 
         Block Before(Block left, Block right) =>
             left with { Eol = left.IsList && right.IsList ? Doc.NewLine : ParagraphGap };
@@ -939,7 +961,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             }
         }
         // 항목 끝에서 삽입하면 first는 마지막 자식이다. 도표 뒤에서도 원래 항목의 경로를 잇는다.
-        else if (!target.IsEmpty && (insertAfter || afterDiagram || !first.IsMermaid))
+        else if (!target.IsEmpty && (insertAfter || afterFigure || !first.IsFigure))
         {
             if (keepTask) target = target.Continued();
             for (int k = 0; k < blocks.Count; k++)
@@ -950,7 +972,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
         // 일반 문단 조각만 주변 글자와 잇는다. 양 끝의 종류는 합치기 전의 조각에서 판단한다.
         static bool CanJoin(Block target, Block part) =>
-            !target.IsMermaid && target.Leaf != Kind.Definition &&
+            !target.IsFigure && target.Leaf != Kind.Definition &&
             !(target.Leaf is >= Kind.H1 and <= Kind.H6 && part.Content.HasMultilineLabel);
         int pasteStart = i;
         if (!insertAfter && paste.Blocks[0].Kind == Kind.Body && paste.Blocks[0].Path.IsEmpty &&
@@ -1085,6 +1107,40 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             for (int j = 0; j < end; j++)
                 if (left[j] == '`' && value.Styles[j].Target == null && !value.Styles[j].Has(Mark.Code)) ticks++;
             return ticks % 2 != 0;
+        }
+        // 수식 안에서 먼저 닫힌 백틱, 별표, 각주 기호가 입력 단축키로 소비되지 않게 한다.
+        if (left[^1] is '$' or '`' or '*' or '_' or '~' or ']' or '>' && left.Contains('$'))
+        {
+            if (row.Leaf == Kind.Body && at == value.Length && left.Length > 4 &&
+                left.StartsWith("$$", StringComparison.Ordinal) && left.EndsWith("$$", StringComparison.Ordinal) &&
+                !value.Styles.AsSpan().ContainsAnyExcept(default(Ink)))
+            {
+                var display = new Block(Kind.Code, Rich.Plain(left[2..^2]), row.Eol, Language: "math") { Path = row.Path };
+                Apply(new(Doc.Change(i, 1, display), Caret - 4, Caret - 4));
+                return;
+            }
+            int start = at == 1 ? -1 : left.LastIndexOf('$', at - 2);
+            while (start > 0 && MathSyntax.Escaped(left, start)) start = left.LastIndexOf('$', start - 1);
+            if (start >= 0 && start < at - 1 && !char.IsWhiteSpace(left[start + 1]) &&
+                !MathSyntax.Escaped(left, start) && !InCode(start) && !value.Styles[start].Has(Mark.Code))
+            {
+                if (left[^1] != '$')
+                {
+                    // 기호 바로 뒤의 밑줄은 기존 기울임 단축키로 남긴다.
+                    if (left[start + 1] != '_' &&
+                        (!char.IsAsciiDigit(left[start + 1]) || !left.AsSpan(start + 1).Contains(' '))) return;
+                }
+                else if ((start == 0 || left[start - 1] != '$') &&
+                    MathSyntax.Inline(value.Text, start) is { } formula && formula.Raw.Length == at - start &&
+                    !MathSyntax.PriceRange(formula.EditText) &&
+                    !value.Styles.AsSpan(start, at - start).ContainsAnyExcept(value.Styles[start]))
+                {
+                    var updated = row.Edit(value.Slice(0, start) + formula.AsRich(value.Styles[start]) + value.Tail(at));
+                    int pos = Caret - at + start + 1;
+                    Apply(new(Doc.Change(i, 1, updated), pos, pos));
+                    return;
+                }
+            }
         }
         if (row.Kind == Kind.Body && row.Path.IsEmpty && left == "\uFFFC: " &&
             value.Styles[0].Label?.FootnoteId is { } name)
@@ -1572,7 +1628,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             EnterCell(after);
             return;
         }
-        if (lineBreak && !after && row.Kind != Kind.Rule && !row.IsMermaid)
+        if (lineBreak && !after && row.Kind != Kind.Rule && !row.IsFigure)
         {
             // 줄바꿈 자체에는 서식을 저장하지 않고 다음 입력에만 본문 서식을 이어 준다.
             var marks = Style.Marks & (Mark.Bold | Mark.Italic | Mark.Strike | Mark.Underline | Mark.Highlight);
@@ -1594,7 +1650,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             else SetKind(Kind.Body);
             return;
         }
-        if (row.IsMermaid)
+        if (row.IsFigure)
         {
             Apply(InsertBesideBlock(Doc, Row, false, [new(Kind.Body, Rich.Plain(""), "")]));
             return;
@@ -1631,7 +1687,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (index, offset) = Doc.Locate(position);
         var block = Doc.Blocks[index];
         int origin = position - offset;
-        if (block.IsMermaid) return (origin, origin + block.Length);
+        if (block.IsFigure) return (origin, origin + block.Length);
         var (start, end) = new WordBoundaries(block.Text).At(offset);
         return (origin + start, origin + end);
     }
@@ -1642,7 +1698,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var block = Doc.Blocks[index];
         if (forward ? offset < block.Length : offset > 0)
         {
-            if (block.IsMermaid) return Caret - offset + (forward ? block.Length : 0);
+            if (block.IsFigure) return Caret - offset + (forward ? block.Length : 0);
             if (byWord) return Caret - offset + new WordBoundaries(block.Text).Move(offset, forward);
         }
         // 문단 경계에서는 일반 방향키처럼 경계 하나만 넘는다.
@@ -1666,10 +1722,10 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             Apply(new(doc, pos, pos));
             return;
         }
-        bool labelBlock = current is { Leaf: Kind.Body or Kind.Definition, Length: 1 } && current.Content.Styles[0].Label is { FootnoteId: null };
+        bool labelBlock = current is { Leaf: Kind.Body or Kind.Definition, Length: 1 } && current.Content.Styles[0].Label is { FootnoteId: null, Formula: null };
         bool deleteLabel = labelBlock && !HasSelection && (backward ? offset == current.Length : offset == 0);
-        if (deleteLabel || current.IsMermaid && !HasSelection ||
-            (current.IsMermaid || current.IsImageParagraph || labelBlock || current.Leaf is Kind.Definition or Kind.Footnote) && Start == start && End == start + current.Length)
+        if (deleteLabel || current.IsFigure && !HasSelection ||
+            (current.IsFigure || current.IsImageParagraph || labelBlock || current.Leaf is Kind.Definition or Kind.Footnote) && Start == start && End == start + current.Length)
         {
             if (!deleteLabel && !HasSelection && current.Length > 0)
             {
@@ -1692,8 +1748,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         if (current.Cell != null && (backward ? offset == 0 : offset == current.Length)) return;
-        if (backward && offset == 0 && row > 0 && Doc.Blocks[row - 1].IsMermaid ||
-            !backward && offset == current.Length && row + 1 < Doc.Blocks.Count && Doc.Blocks[row + 1].IsMermaid)
+        if (backward && offset == 0 && row > 0 && Doc.Blocks[row - 1].IsFigure ||
+            !backward && offset == current.Length && row + 1 < Doc.Blocks.Count && Doc.Blocks[row + 1].IsFigure)
         {
             int index = row + (backward ? -1 : 1), at = Doc.Start(index);
             Select(at, at + Doc.Blocks[index].Length);

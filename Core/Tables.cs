@@ -213,7 +213,7 @@ public sealed partial class Editor
             else
             {
                 // 구분선과 도표를 교체한 글은 저장할 때도 그대로 남도록 본문에 둔다.
-                if ((block.Kind == Kind.Rule || block.IsMermaid) && a == 0 && b == block.Length)
+                if ((block.Kind == Kind.Rule || block.IsFigure) && a == 0 && b == block.Length)
                     block = block.As(Kind.Body);
                 var content = block.Content.Slice(0, a);
                 if (i == first) content += inserted;

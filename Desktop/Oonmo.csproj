@@ -17,6 +17,6 @@
   <ItemGroup>
     <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="Oonmo.ico" />
     <Content Include="../AwAUI-LICENSE.txt;../ColorCode-LICENSE.txt;../PngSharp-LICENSE.txt;../YamlDotNet-LICENSE.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Mermaid/Web/*.js;Mermaid/Web/*.html;Mermaid/Web/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Mermaid/Web/*.js;Mermaid/Web/*.html;Mermaid/Web/*.txt;Mermaid/Web/mathjax/**/*.js;Mermaid/Web/mathjax/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

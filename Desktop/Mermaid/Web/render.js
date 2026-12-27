@@ -1,3 +1,19 @@
+// 도표나 수식이 실제로 필요할 때 해당 라이브러리만 읽는다.
+const engines = new Map();
+function loadEngine(path) {
+    if (!engines.has(path)) engines.set(path, new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = path;
+        script.onload = resolve;
+        script.onerror = () => {
+            engines.delete(path);
+            reject(Error("렌더링 파일을 불러올 수 없습니다."));
+        };
+        document.head.appendChild(script);
+    }));
+    return engines.get(path);
+}
+
 // 같은 뷰에서 한 번에 하나의 요청만 처리한다. 본문 기준 너비의 두 배로 캡처한다.
 window.startDiagram = async (source, dark) => {
     window.diagramResult = null;
@@ -5,6 +21,7 @@ window.startDiagram = async (source, dark) => {
     chart.replaceChildren();
     document.documentElement.style.background = dark ? "#0d1117" : "#ffffff";
     try {
+        await loadEngine("mermaid.min.js");
         mermaid.initialize({
             startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true,
             secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering"],

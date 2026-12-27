@@ -72,7 +72,7 @@ public static partial class Markdown
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string[]? TableBodyFields(string line) =>
-        Prefix.IsMatch(line) || Fence.IsMatch(line) || Rule.IsMatch(line) || TableBoundary.IsMatch(line)
+        Prefix.IsMatch(line) || Fence.IsMatch(line) || MathSyntax.DisplayStart(line) || Rule.IsMatch(line) || TableBoundary.IsMatch(line)
             ? null : TableFields(line);
 
     private static bool ReadTable(Func<int, string> Raw, Func<int, string> Eol, int count, ref int index,

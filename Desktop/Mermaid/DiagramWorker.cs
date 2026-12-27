@@ -8,13 +8,14 @@ using AwAUI.WebView.Desktop;
 
 namespace Oonmo;
 
-internal readonly record struct DiagramRequest(string Source, bool Dark);
-internal sealed record DiagramResult(byte[]? Png, string? Error = null)
+// DisplayMath가 없으면 Mermaid, false면 인라인 수식, true면 독립 수식이다.
+internal readonly record struct DiagramRequest(string Source, bool Dark = false, bool? DisplayMath = null);
+internal sealed record DiagramResult(byte[]? Png, string? Error = null, byte[]? MathJson = null)
 {
     public static DiagramResult Failure(string message) => new(null, message);
 }
 
-// UI 프로세스는 HTML을 열지 않는다. 파이프에는 한 줄짜리 JSON 요청과 길이가 붙은 PNG 또는 오류만 흐른다.
+// UI 프로세스는 HTML을 열지 않는다. 파이프에는 한 줄짜리 JSON 요청과 길이가 붙은 PNG, 수식 JSON 또는 오류만 흐른다.
 internal static class DiagramWorker
 {
     internal const string Argument = "--mermaid-worker";
@@ -33,17 +34,16 @@ internal static class DiagramWorker
         using var output = new BinaryWriter(Console.OpenStandardOutput());
         void Send(DiagramResult result)
         {
-            byte[] payload = result.Png ?? Encoding.UTF8.GetBytes(result.Error!);
-            output.Write(result.Png == null ? -payload.Length : payload.Length);
+            byte[] payload = result.Png ?? result.MathJson ?? Encoding.UTF8.GetBytes(result.Error!);
+            output.Write(result.Error != null ? -payload.Length : payload.Length);
             output.Write(payload);
             output.Flush();
         }
 
         if (!File.Exists(Path.Combine(DirectoryPath, "index.html")) ||
-            !File.Exists(Path.Combine(DirectoryPath, "mermaid.min.js")) ||
             !File.Exists(Path.Combine(DirectoryPath, "render.js")))
         {
-            Send(DiagramResult.Failure("Mermaid 파일이 없습니다. oonmo를 다시 설치해 주세요."));
+            Send(DiagramResult.Failure("렌더링 파일이 없습니다. oonmo를 다시 설치해 주세요."));
             return;
         }
 
@@ -133,13 +133,18 @@ internal static class DiagramWorker
             if (request.Source.Length > 50000) return DiagramResult.Failure("원문은 50,000자까지 렌더링할 수 있습니다.");
             // HTML 문자열이나 파일 경로에 원문을 넣지 않는다.
             var args = JsonSerializer.Serialize(request.Source, DesktopJson.Default.String);
-            await Evaluate($"window.startDiagram({args}, {(request.Dark ? "true" : "false")}); true", DesktopJson.Default.Boolean);
+            string command = request.DisplayMath is { } display
+                ? $"window.startMath({args}, {(display ? "true" : "false")})"
+                : $"window.startDiagram({args}, {(request.Dark ? "true" : "false")})";
+            await Evaluate(command + "; true", DesktopJson.Default.Boolean);
             string result;
             while ((result = await Evaluate("window.diagramResult || ''", DesktopJson.Default.String)).Length == 0)
                 await Task.Delay(8);
             using var response = JsonDocument.Parse(result);
             if (response.RootElement.TryGetProperty("error", out var error))
                 return DiagramResult.Failure(error.GetString() ?? "도표를 확인해 주세요.");
+            if (request.DisplayMath != null)
+                return new(null, MathJson: Encoding.UTF8.GetBytes(result));
             int height = response.RootElement.GetProperty("height").GetInt32();
             if (height is < 1 or > MaxHeight) return DiagramResult.Failure("도표가 너무 큽니다.");
             var png = await Capture(height);
