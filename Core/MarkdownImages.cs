@@ -52,13 +52,30 @@ public static partial class Markdown
                 // 참조형 이미지는 공유 정의가 아니라 그 이미지가 쓰인 자리 전체를 바꾼다.
                 string path = before.Reference != null
                     ? Inline(blocks[i].Content.Styles[at].Image!.AsRich(), blocks[i].Leaf)
-                    : html ? WebUtility.HtmlEncode(target) : WritePath(target, null, before.Angled);
+                    : html ? HtmlPath(raw, start, target) : WritePath(target, null, before.Angled);
                 result.Append(raw, cursor, start - cursor).Append(path);
                 cursor = start + length;
             }
         }
         if (index != paths.Count) throw new InvalidDataException("원문의 이미지 수가 달라졌습니다.");
         return written with { Verbatim = result.Append(raw, cursor, raw.Length - cursor).ToString() };
+    }
+
+    private static string HtmlPath(string raw, int start, string target)
+    {
+        string path = WebUtility.HtmlEncode(target);
+        if (raw[start - 1] is '"' or '\'') return path;
+        return path.Length == 0 || path.EndsWith('/') || path.Any(c => char.IsWhiteSpace(c) || c is '=' or '`')
+            ? $"\"{path}\"" : path;
+    }
+
+    // 다른 이름으로 저장하면 그림 파일의 상대 경로만 바뀐다. 같은 문자열이 alt 등에 있어도 src만 교체한다.
+    internal static string? MoveImageTag(string tag, string target)
+    {
+        var paths = new List<(int Start, int Length, bool Html)>();
+        if (ReadImageTag(tag, 0, out int size, new(paths)) == null || size != tag.Length) return null;
+        var (start, length, _) = paths.Single();
+        return tag[..start] + HtmlPath(tag, start, target) + tag[(start + length)..];
     }
 
     // 한 줄짜리 img만 읽는다. 따옴표 안의 >와 ]는 태그나 바깥 링크를 닫지 않는다.
@@ -104,7 +121,10 @@ public static partial class Markdown
         if (path == null) return null;
         images.Add(values[src].Index, values[src].Length, html: true);
         length = tag.Length;
-        return new DocumentImage(alt, path) { Width = width, Title = title };
+        var image = new DocumentImage(alt, path) { Width = width, Title = title };
+        // 직접 생성해도 같은 태그는 중복 보관하지 않는다. 그 밖의 태그는 속성 순서와 표기까지 보존한다.
+        return width != null && tag.ValueSpan.SequenceEqual(WriteImageTag(image))
+            ? image : image with { HtmlTag = tag.Value };
     }
 
     private static bool IsImageLine(string line)

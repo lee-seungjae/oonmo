@@ -137,11 +137,13 @@ public sealed record DocumentImage(string Alt, string Target)
         get;
         init
         {
-            if (field != value) { SourceTarget = null; Reference = null; }
+            if (field != value) { SourceTarget = null; Reference = null; HtmlTag = null; }
             field = value;
         }
     } = Target;
     internal string? Reference { get; init; }
+    internal string? HtmlTag { get; init; }
+    internal bool UsesHtml => HtmlTag != null || Width != null;
     internal string? SourceTarget { get; init; }
     internal bool Angled { get; init; }
     public int? Width { get; init; }
@@ -249,10 +251,15 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
     {
         var ink = Content.Styles[at];
         if (ink.Image == null) throw new ArgumentException("이미지 위치가 아닙니다.", nameof(at));
-        // 경로 기준만 연결하는 경우에는 원래 참조를 유지한다.
-        bool same = ink.Image.Target == image.Target && ink.Image.Alt == image.Alt &&
-            ink.Image.Title == image.Title && ink.Image.Width == image.Width && ink.Image.Data == image.Data;
-        if (!same) image = image with { Reference = null };
+        // 경로 기준만 연결하는 경우에는 원래 참조와 HTML 태그를 유지한다.
+        bool sameContent = ink.Image.Alt == image.Alt && ink.Image.Title == image.Title &&
+            ink.Image.Width == image.Width && ink.Image.Data == image.Data;
+        bool same = sameContent && ink.Image.Target == image.Target;
+        if (!same) image = image with
+        {
+            Reference = null,
+            HtmlTag = sameContent && ink.Image.HtmlTag is { } tag ? Markdown.MoveImageTag(tag, image.Target) : null
+        };
         var content = Content with { Styles = Content.Styles.SetItem(at, ink with { Image = image }) };
         return same ? this with { Content = content } : Edit(content);
     }

@@ -230,9 +230,10 @@ public sealed partial class Editor
                     }
                     if (ink.Image is { } image)
                     {
-                        if (image.Reference is { } reference)
+                        if ((image.Reference ?? image.HtmlTag) is { } original)
                         {
-                            string syntax = reference.ReplaceLineEndings("\n");
+                            string syntax = original.ReplaceLineEndings("\n");
+                            if (block.Cell != null) syntax = syntax.Replace("|", @"\|");
                             int index = raw.IndexOf(syntax, at, StringComparison.Ordinal);
                             if (index >= 0)
                             {

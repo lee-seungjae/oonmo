@@ -1220,7 +1220,7 @@ public static partial class Markdown
         if (left.IsImageParagraph && right.Path.Shared() == left.Path.Length &&
             (left.Source == null || right.Source == null) &&
             (left.Source != null ? IsImageLine(left.Source) :
-                left.Content.Styles[0] is { Image.Width: not null, Link: null, Marks: Mark.Plain })) return true;
+                left.Content.Styles[0] is { Image.UsesHtml: true, Link: null, Marks: Mark.Plain })) return true;
         // 글머리나 인용 기호 없이 시작하는 제목은 앞 문단뿐 아니라 하위 목록·인용의 끝에도 이어질 수 있다.
         if (left.Leaf == Kind.Body && right.Path.Shared() == right.Path.Length)
         {
@@ -1611,8 +1611,8 @@ public static partial class Markdown
                 RecordShortcut(rawImage, 1);
                 output.Append(rawImage);
             }
-            else if (ink.Image is { Width: not null } resized)
-                output.Append(WriteImageTag(resized));
+            else if (ink.Image is { UsesHtml: true } html)
+                output.Append(html.HtmlTag ?? WriteImageTag(html));
             else if (ink.Image is { } image)
             {
                 var alt = Regex.Replace(image.Alt.ReplaceLineEndings(" "), @"[\\\[\]*_`~<&]", @"\$0");

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Oonmo;
@@ -7,6 +8,7 @@ static class ImageResizing
 {
     public static void Model()
     {
+        PreserveHtmlImages();
         const string original = "![바다](assets/beach.jpg)";
         const string resized = """<img src="assets/beach.jpg" alt="바다" width="320">""";
         var editor = new Editor(Markdown.Read(original));
@@ -71,7 +73,7 @@ static class ImageResizing
             var reopened = Markdown.Read(written);
             Eq(reopened.Text, doc.Text, "저장하고 다시 열어도 태그와 바깥 서식 기호 숨김");
             var ink = reopened.Blocks.SelectMany(b => b.Content.Styles).Single(i => i.Image != null);
-            Eq(ink.Image, changed, "대체 텍스트, 제목, 이미지 경로와 너비 복원");
+            Eq(ink.Image, changed with { HtmlTag = null }, "기존 태그를 버리고 새 대체 텍스트, 제목, 이미지 경로와 너비 복원");
             Eq(ink.Link, e.CurrentLink, "링크 대상 유지");
             if (format == "**@**") Eq(ink.Has(Mark.Bold), true, "이미지 바깥 서식 복원");
             if (format.StartsWith("그대로")) Eq(written.StartsWith("그대로  \r\n"), true, "편집한 줄만 다시 생성");
@@ -88,6 +90,86 @@ static class ImageResizing
         multi.Select(1, 2);
         multi.EditImage(multi.SelectedImage! with { Width = 51 });
         Eq(Markdown.Write(multi.Doc), original + resized.Replace("320", "51"), "같은 파일도 두 번째만 변경");
+    }
+
+    private static void PreserveHtmlImages()
+    {
+        const string tag = """<img src="a.png" alt="그림" width="50%" height="80" align="right">""";
+        const string other = """<IMG align=left WIDTH = '210px' alt="그림" src='a.png' data-note="A &amp; B > C" />""";
+        const string source = tag + " 설명";
+        static void Check(Document doc, string expected)
+        {
+            string saved = Markdown.Write(doc);
+            Eq(saved, expected, "그림 밖의 편집은 HTML 태그 원문과 위치 보존");
+            var reopened = Markdown.ReadFile(saved);
+            Eq(reopened.Text, doc.Text, "재열기 후 그림과 주변 글자 유지");
+            Eq(Markdown.Write(Markdown.Read(saved)), saved, "원문 전체를 재사용하지 않아도 같은 결과");
+        }
+
+        var edit = new Editor(Markdown.ReadFile(source));
+        edit.Move(edit.Doc.Text.Length);
+        edit.Insert("끝");
+        Check(edit.Doc, source + "끝");
+        edit.Undo();
+        Eq(Markdown.Write(edit.Doc), source, "그림 옆 편집 취소");
+        edit.Redo();
+        edit.Move(0);
+        edit.Insert("앞");
+        Check(edit.Doc, "앞" + source + "끝");
+        edit.Select(1, 2);
+        Eq(edit.SelectedText, "그림", "평문 복사에는 대체 텍스트만 사용");
+        var pasted = new Editor(Markdown.Read("옆"));
+        pasted.Paste(edit.CopySelection());
+        Check(pasted.Doc, tag + "옆");
+
+        using var memory = new MemoryStream();
+        using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, edit.Doc);
+        using var archive = new ZipArchive(memory, ZipArchiveMode.Read);
+        Check(RecoveryFormat.Read(archive), "앞" + source + "끝");
+
+        foreach (string raw in new[]
+        {
+            tag + " 설명 " + other, other + " 설명", "# " + source, "> " + source, "- " + source,
+            "[" + tag + "](guide.md) 설명", "| 제목 |\n| --- |\n| " + source + " |",
+            "| 제목 |\n| --- |\n| " + other.Replace("B > C", @"B \| C") + " 설명 |",
+            tag + "\r\n\r\n다른 설명", "<img src=a.png height=60> 설명"
+        })
+        {
+            var e = new Editor(Markdown.ReadFile(raw));
+            e.ReplaceMatches(new(e.Doc, "설명"), "수정");
+            Check(e.Doc, raw.Replace("설명", "수정"));
+        }
+
+        var alone = new Editor(Markdown.ReadFile(source + "\n## 다음"));
+        alone.Select(1, alone.Doc.Blocks[0].Length);
+        alone.Delete(false);
+        Check(alone.Doc, tag + "\n\n## 다음");
+
+        var selection = new Editor(Markdown.ReadFile("앞" + other));
+        selection.Select(1, 2);
+        selection.SetSourceMode(true);
+        Eq(selection.SelectedText, other, "속성 값에 꺾쇠가 있어도 소스에서 태그 전체 선택");
+
+        const string unquoted = "<img alt='a.png' src=a.png align=right>";
+        var linked = Markdown.ReadFile(unquoted + " 설명");
+        var block = linked.Blocks[0];
+        var moved = block.WithImage(0, block.Content.Styles[0].Image! with { Target = "b c.png?x=1&y=2" });
+        var relocated = new Editor(Markdown.WithImagePaths(linked, [moved]));
+        string expected = """<img alt='a.png' src="b c.png?x=1&amp;y=2" align=right> 설명""";
+        Check(relocated.Doc, expected);
+        relocated.Move(relocated.Doc.Text.Length);
+        relocated.Insert("끝");
+        Check(relocated.Doc, expected + "끝");
+
+        var typed = Type(source);
+        Eq(Markdown.ReadFile(Markdown.Write(typed.Doc)).Text, source, "직접 입력한 img 태그는 글자로 유지");
+        var changed = new Editor(Markdown.ReadFile(source));
+        changed.Select(0, 1);
+        changed.EditImage(changed.SelectedImage! with { Width = 160 });
+        Check(changed.Doc, """<img src="a.png" alt="그림" width="160"> 설명""");
+        changed.Undo();
+        changed.EditImage(changed.SelectedImage! with { Alt = "변경" });
+        Check(changed.Doc, "![변경](a.png) 설명");
     }
 
     private sealed class BadgeServer : HttpMessageHandler

@@ -438,6 +438,19 @@ static class Images
             var oldFolder = root.CreateSubdirectory("assets");
             var oldFile = Path.Combine(oldFolder.FullName, "beach.png");
             File.WriteAllBytes(oldFile, bytes);
+            const string html = """<img alt="assets/beach.png" width="50%" src='assets/beach.png' align="right"> 설명""";
+            dialogs.NextOpen = new MemoryFile("원본.md", html, Path.Combine(root.FullName, "원본.md"));
+            model.LoadFixture();
+            Wait();
+            model.Editor.Move(model.Editor.Doc.Text.Length);
+            model.Editor.Insert("끝");
+            var htmlCopy = new MemoryFile("copy.md", "", Path.Combine(root.FullName, "copy.md"));
+            dialogs.NextSave = htmlCopy;
+            model.SaveCopy();
+            Wait();
+            Eq(Encoding.UTF8.GetString(htmlCopy.ReadAllBytes()), html.Replace("src='assets/", "src='copy.assets/") + "끝",
+                "그림 주변을 편집하고 다른 이름으로 저장할 때 원래 태그에서 src만 변경");
+
             const string legacyText = "![원본](assets/beach.png \"보존\")\n\n본문";
             var legacy = new MemoryFile("A.md", legacyText, Path.Combine(root.FullName, "A.md"));
             dialogs.NextOpen = legacy;

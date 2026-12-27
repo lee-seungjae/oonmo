@@ -22,7 +22,8 @@ public static class RecoveryFormat
 
     // 문서별 이미지 폴더를 도입하기 전의 복구본에는 문서 이름이 없다.
     internal sealed record Picture(string Alt, string Target, string Title, string? Directory, int? Width, int? Data,
-        string? DocumentName = null, string? SourceTarget = null, bool Angled = false, string? Reference = null);
+        string? DocumentName = null, string? SourceTarget = null, bool Angled = false, string? Reference = null,
+        string? HtmlTag = null);
     // KeyStart는 키 밖이면 null, 새 키의 첫 구간이면 true, 같은 키의 서식이 달라지면 false다.
     internal sealed record Run(int Length, Mark Marks, string? Link, Picture? Image,
         string? LinkTitle = null, bool LinkAngled = false, bool AutoLink = false, string? LinkSourceUrl = null,
@@ -60,7 +61,7 @@ public static class RecoveryFormat
                 data = index;
             }
             return new(image.Alt, image.Target, image.Title, image.Directory, image.Width, data, image.DocumentName,
-                image.SourceTarget, image.Angled, image.Reference);
+                image.SourceTarget, image.Angled, image.Reference, image.HtmlTag);
         }
 
         var blocks = document.Blocks.Select(b => new Paragraph(b.Leaf, b.Text,
@@ -140,7 +141,7 @@ public static class RecoveryFormat
             {
                 Title = picture.Title, Directory = picture.Directory, DocumentName = picture.DocumentName,
                 Width = picture.Width, Data = bytes, SourceTarget = picture.SourceTarget, Angled = picture.Angled,
-                Reference = picture.Reference
+                Reference = picture.Reference, HtmlTag = picture.HtmlTag
             };
         }
 
