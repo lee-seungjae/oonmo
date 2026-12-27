@@ -263,6 +263,30 @@ internal static class Alerts
         var lazy = new Editor(Markdown.Read("> [!TIP]\n계속"));
         lazy.SetAlert(0, null);
         Eq(Markdown.Write(lazy.Doc), "> 계속", "인용 기호를 생략한 줄도 일반 인용으로 유지");
+
+        foreach (var (header, list) in new[]
+        {
+            ("> [!WARNING]\n", "> - 첫째\n> - 둘째"),
+            ("> [!tip]  \r\n", "> 1. 첫째\r\n> 2. 둘째"),
+            ("> [!NOTE]\n", "> + 첫째\n>   - 자식"),
+            ("> [!IMPORTANT]\n", "> * 첫째")
+        })
+        {
+            var editList = new Editor(Markdown.ReadFile(header + list));
+            editList.Select(0, 2);
+            editList.Delete(true);
+            string savedList = header + ">" + editList.Doc.NewLine + list.Replace("첫째", "");
+            Eq(Markdown.Write(editList.Doc), savedList, "알림 표식과 비운 첫 항목 사이에 빈 인용 줄 추가");
+            var readList = Markdown.Read(savedList);
+            Eq(readList.Blocks.Select(b => (b.Alert, b.Kind, b.Depth, b.Text)).SequenceEqual(
+                editList.Doc.Blocks.Select(b => (b.Alert, b.Kind, b.Depth, b.Text))), true, "알림과 목록 구조 복원");
+            Eq(Markdown.Write(readList), savedList, "다시 저장해도 빈 인용 줄은 하나만 유지");
+            editList.SetSourceMode(true);
+            Eq(editList.Row, 2, "소스 모드에서 빈 인용 줄 다음의 첫 항목으로 이동");
+            editList.SetSourceMode(false);
+            editList.Undo();
+            Eq(Markdown.Write(editList.Doc), header + list, "삭제 취소 시 원래 알림과 목록 복원");
+        }
         var rule = new Editor(Markdown.Read("> [!NOTE]\n>\n> ---"));
         Eq(rule.CanSetAlert, true, "구분선으로 시작하는 기존 알림은 종류 변경 가능");
         rule.SetAlert(0, AlertKind.Tip);

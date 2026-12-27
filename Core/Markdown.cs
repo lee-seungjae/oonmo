@@ -577,14 +577,17 @@ public static partial class Markdown
                         }
                         int next = i + 1;
                         if (next >= lines.Length || lines[next].Blank) break;
+                        bool emptyTask = taskLine && i == start && Raw(i).Length == lines[i].TaskMarkerLength;
                         // 같은 항목·인용 안의 밑줄만 앞 문단을 제목으로 바꾼다. 구분선보다 먼저 판정한다.
                         if (next < end && !lines[next].Indented && SetextUnderline.IsMatch(Raw(next)))
                         {
+                            // 빈 체크박스 아래에 하이픈 하나만 있으면 빈 하위 항목으로 읽는다.
+                            if (emptyTask && Raw(next).AsSpan().Trim(" \t").SequenceEqual("-")) break;
                             kind = Raw(next).Contains('=') ? Kind.H1 : Kind.H2;
                             i = next;
                             break;
                         }
-                        if (taskLine && i == start && Raw(i).Length == lines[i].TaskMarkerLength) break;
+                        if (emptyTask) break;
                         // 접기 태그의 >가 다음 줄에 홀로 와도 인용문을 열지 않는다.
                         if (next < end && Raw(next).AsSpan().TrimStart(' ').StartsWith(">") &&
                             head.AsSpan().TrimStart(' ').StartsWith("<"))
@@ -1146,7 +1149,7 @@ public static partial class Markdown
             bool last = i == doc.Blocks.Count - 1;
             if (!last && block.Source != null && block.UnclosedFence is { } fence)
                 value += doc.NewLine + fence;
-            if (block.AlertStart is { } alert) output.Append(alert.Header(doc.NewLine));
+            if (block.AlertStart is { } alert) output.Append(alert.Header(doc.NewLine, block));
             WriteMargins(output, block, value, widths, doc, i, replacements);
             if (block.Details is { } info)
             {

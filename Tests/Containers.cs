@@ -608,6 +608,31 @@ static class Containers
 
     private static void TaskChildren()
     {
+        foreach (string source in new[]
+        {
+            "- [ ] 부모\n  - 자식\n- 둘째",
+            "1. [x] 부모\r\n   - 자식\r\n2. 둘째",
+            "> - [X] 부모\n>   - 자식\n>     - 손자\n> - 둘째"
+        })
+        {
+            var editor = new Editor(Markdown.ReadFile(source));
+            editor.Select(0, 2);
+            editor.Delete(true);
+            int child = editor.Doc.Start(1);
+            editor.Select(child, child + 2);
+            editor.Delete(true);
+            string saved = source.Replace("부모", "").Replace("자식", "");
+            Eq(Markdown.Write(editor.Doc), saved, "빈 체크박스와 빈 하위 항목의 글머리 유지");
+            RoundTrip(editor.Doc);
+            var read = Markdown.ReadFile(saved);
+            Eq((read.Blocks[0].Kind, read.Blocks[1].Kind, read.Blocks[1].Depth),
+                (Kind.Task, Kind.Bullet, 1), "기존 파일의 빈 하위 항목을 제목 밑줄로 읽지 않음");
+            editor.Undo();
+            Eq(Markdown.Write(editor.Doc), source.Replace("부모", ""), "빈 체크박스 아래 자식 삭제 취소");
+        }
+        foreach (string title in new[] { "- [ ] 부모\n  -", "- [x] \n  ---", "본문\n-" })
+            Eq(Markdown.Read(title).Blocks.Single().Leaf, Kind.H2, "하위 항목 외의 제목 밑줄 유지");
+
         var picture = new DocumentImage("그림", "image.png");
         foreach (string child in new[] { "| a | b |\n|---|---|\n| 1 | 2 |", "> 인용", "~~~cs\n코드\n~~~",
             "~~~mermaid\ngraph LR\nA --> B\n~~~", "---", "# 제목" })

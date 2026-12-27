@@ -8,7 +8,16 @@ public enum AlertKind { Note, Tip, Important, Warning, Caution }
 public sealed record AlertInfo(AlertKind Kind, string? Opening = null)
 {
     internal string Marker => $"[!{Kind.ToString().ToUpperInvariant()}]";
-    internal string Header(string newline) => Opening ?? $"> {Marker}{newline}";
+    internal string Header(string newline, Block? first = null)
+    {
+        string header = Opening ?? $"> {Marker}{newline}";
+        // 빈 글머리는 알림 표식의 문단을 끊지 못하고 '-'는 제목 밑줄이 된다.
+        // 표식 바로 아래의 목록에만 빈 인용 줄을 보충하고 기존 간격은 유지한다.
+        if (first is { Kind: Oonmo.Kind.Bullet or Oonmo.Kind.Number, Length: 0, Source: null or "",
+            Path: [_, { Kind: ContainerKind.List }, _] } && header.AsSpan().TrimEnd() is [.., ']'])
+            header += ">" + newline;
+        return header;
+    }
 
     // 별도 줄의 표식만 바꾸고 그 앞뒤의 빈 인용 줄과 개행은 보존한다.
     internal AlertInfo ChangeKind(AlertKind kind)

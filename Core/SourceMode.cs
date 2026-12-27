@@ -210,7 +210,7 @@ public sealed partial class Editor
                 var block = body.Blocks[i];
                 if (block.AlertStart is { } alert)
                 {
-                    string header = alert.Header(body.NewLine).ReplaceLineEndings("\n");
+                    string header = alert.Header(body.NewLine, block).ReplaceLineEndings("\n");
                     int marker = raw.IndexOf(header, at, StringComparison.Ordinal);
                     if (marker >= 0) at = marker + header.Length;
                 }
