@@ -6,7 +6,6 @@ public sealed partial class EditorSurface
     private static readonly VectorPath SummaryMarker = new PathBuilder()
         .MoveTo(0, -4).LineTo(11, -4).LineTo(5.5f, 5).Close().ToPath();
     private readonly List<(int Start, int End, float PageLeft)> summaries = [];
-    private Point? detailsPointer;
     private int? pressedDetails;
 
     private static float DetailsOptionWidth(float width) => width >= 260 ? 148 : width >= 150 ? 88 : 28;
@@ -20,11 +19,9 @@ public sealed partial class EditorSurface
     private static bool OverSummary(Row row, Point? point) => point is { } p &&
         new Rect(row.X - SummaryMarkerWidth, row.Y, row.Width + SummaryMarkerWidth, row.Height).Contains(p);
 
-    private void HoverDetails(Point? point)
+    private void HoverDetails(Point? previous, Point? point)
     {
         // 스크롤하거나 문서를 편집해도 현재 포인터 아래의 제목에만 설정을 표시한다.
-        var previous = detailsPointer;
-        detailsPointer = point;
         if (summaries.Count == 0) return;
         EnsureRows();
         foreach (var (i, _, _) in summaries)
@@ -38,7 +35,7 @@ public sealed partial class EditorSurface
     private bool ContainsCaret(Row first, Row last) => IsFocused && !Editor.HasSelection &&
         Editor.Caret >= first.Start && Editor.Caret <= last.Start + last.Block.Length;
 
-    private bool ShowDetailsOption(Row row) => OverSummary(row, detailsPointer) || ContainsCaret(row, row);
+    private bool ShowDetailsOption(Row row) => OverSummary(row, HoverPoint) || ContainsCaret(row, row);
 
     private int? DetailsOptionAt(Point point)
     {
@@ -64,7 +61,7 @@ public sealed partial class EditorSurface
             // 제목이 화면 밖에 있어도 본문을 편집하는 동안에는 범위가 보여야 한다.
             if (ContainsCaret(row, rows[section.End - 1])) current = section;
             if (row.Bottom < viewport.Top) continue;
-            if (OverSummary(row, detailsPointer)) hovered = section;
+            if (OverSummary(row, HoverPoint)) hovered = section;
             dc.Save();
             dc.Translate(row.X - SummaryMarkerWidth, row.MarkerY);
             dc.FillPath(SummaryMarker, row.Block.Quoted ? MutedInk : BodyInk);

@@ -629,6 +629,42 @@ static class Links
             return ToWindow(surface, new Point(r.X + r.Width * (float)fraction, r.Center.Y));
         }
 
+        open($"[예시]({Address}) 본문");
+        var left = OperatingSystem.IsMacOS() ? PhysicalKey.MetaLeft : PhysicalKey.ControlLeft;
+        var right = OperatingSystem.IsMacOS() ? PhysicalKey.MetaRight : PhysicalKey.ControlRight;
+        window.MouseMove(At(0, 0.5));
+        Eq(window.Native.Cursor, CursorShape.IBeam, "링크도 평소에는 편집 포인터");
+        window.KeyDown(left, ctrl);
+        Eq(window.Native.Cursor, CursorShape.Hand, "마우스 이동 없이 보조 키를 누르면 링크에 손 모양 표시");
+        window.KeyUp(left);
+        Eq(window.Native.Cursor, CursorShape.IBeam, "같은 위치에서 보조 키를 떼면 편집 포인터 복원");
+        window.MouseMove(At(3, 0.5));
+        window.KeyDown(right, ctrl);
+        Eq(window.Native.Cursor, CursorShape.IBeam, "일반 글자에서는 보조 키를 눌러도 편집 포인터 유지");
+        window.MouseMove(At(1, 0.5), ctrl);
+        Eq(window.Native.Cursor, CursorShape.Hand, "보조 키를 누른 채 링크로 이동");
+        window.KeyUp(right);
+        Eq(window.Native.Cursor, CursorShape.IBeam, "이동 후 오른쪽 보조 키를 떼도 즉시 복원");
+
+        window.MouseMove(At(3, 0.1));
+        window.MouseDown(At(3, 0.1));
+        window.MouseMove(At(0, 0.1));
+        window.KeyDown(left, ctrl);
+        Eq((window.Native.Cursor, surface.Editor.SelectedText), (CursorShape.IBeam, "예시 "),
+            "링크 위까지 드래그 중에는 보조 키를 눌러도 선택과 편집 포인터 유지");
+        window.KeyUp(left);
+        window.MouseUp(At(0, 0.1));
+        surface.Editor.Move(0);
+
+        Press(PhysicalKey.KeyF, ctrl);
+        window.MouseMove(At(0, 0.5));
+        window.KeyDown(right, ctrl);
+        Eq((window.Input("QueryBox").IsFocused, window.Native.Cursor), (true, CursorShape.Hand),
+            "검색창에 포커스를 둔 채 본문 링크의 포인터 갱신");
+        window.KeyUp(right);
+        Eq(window.Native.Cursor, CursorShape.IBeam, "검색창에서 보조 키를 떼면 편집 포인터 복원");
+        Press(PhysicalKey.Escape);
+
         open("가나다라");
         surface.Editor.Select(1, 3);
         Press(PhysicalKey.KeyK, ctrl);

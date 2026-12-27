@@ -138,7 +138,7 @@ internal sealed partial class MainWindow : WindowView
         if (Model.Search.IsOpen) body.Children.Add(SearchBar());
         var root = new Div
         {
-            Class = "root", OnKeyDownCapture = Shortcut,
+            Class = "root", OnKeyDownCapture = Shortcut, OnKeyUpCapture = Surface.OnModifierChanged,
             OnPointerMove = Observe,
             OnPointerDownCapture = e =>
             {
@@ -178,6 +178,7 @@ internal sealed partial class MainWindow : WindowView
 
     private void Shortcut(KeyEvent e)
     {
+        Surface.OnModifierChanged(e);
         HideTooltip();
         if (Model.Busy || Composing || Model.Editor.Composition != null || e.IsComposing) return;
         if (SlashKey(e)) { Handled(e); return; }

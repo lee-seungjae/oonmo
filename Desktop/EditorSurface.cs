@@ -21,6 +21,11 @@ public sealed partial class EditorSurface
     internal Rect Bounds => Element?.GetBoundingClientRect() ?? default;
     internal bool IsFocused => Element?.IsFocused == true;
     internal void Focus() => Element?.Focus();
+    private Point? HoverPoint
+    {
+        get;
+        set { HoverDetails(field, value); field = value; }
+    }
     private string cursor = textCursor;
     internal string Cursor
     {
@@ -56,7 +61,7 @@ public sealed partial class EditorSurface
         ClipToBounds = true, TextInputClient = ime,
         OnPointerDown = OnPointerPressed, OnPointerUp = OnPointerReleased, OnPointerMove = OnPointerMoved,
         OnPointerCancel = _ => CancelPointer(),
-        OnPointerLeave = _ => { ShowLinkHint(null); HoverCopy(null); HoverDetails(null); },
+        OnPointerLeave = _ => { ShowLinkHint(null); HoverCopy(null); HoverPoint = null; },
         OnKeyDown = OnKeyDown, OnDragOver = DragImages, OnDrop = DropImages,
         OnFocus = _ => InvalidateVisual(),
         OnBlur = _ =>
@@ -344,7 +349,7 @@ public sealed partial class EditorSurface
     private void OnPointerMoved(PointerEvent e)
     {
         var point = Local(e.Position);
-        HoverDetails(point);
+        HoverPoint = point;
         if (slider is { } slide && pressedPointer == e.PointerId)
         {
             Slide(slide.Pan, slide.Offset + (point.X - slide.Start) * slide.Pan.Maximum / slide.Pan.Travel);
@@ -371,6 +376,18 @@ public sealed partial class EditorSurface
             MoveVisualCaret(pos, true, trailing, point);
             return;
         }
+        UpdateCursor(point, e.Modifiers);
+    }
+
+    internal void OnModifierChanged(KeyEvent e)
+    {
+        if (!PhysicalKeys.IsModifier(e.PhysicalKey) || HoverPoint is not { } point ||
+            dragging || resize != null || slider != null) return;
+        UpdateCursor(point, e.Modifiers);
+    }
+
+    private void UpdateCursor(Point point, KeyModifiers modifiers)
+    {
         HoverCopy(CopyButtonAt(point));
         if (hoveredCopy != null)
         {
@@ -378,7 +395,7 @@ public sealed partial class EditorSurface
             Cursor = handCursor;
             return;
         }
-        if (e.Modifiers == KeyModifiers.None && OnGrip(point))
+        if (modifiers == KeyModifiers.None && OnGrip(point))
         {
             ShowLinkHint(null);
             Cursor = resizeCursor;
@@ -392,7 +409,7 @@ public sealed partial class EditorSurface
         }
         var link = LinkAt(point);
         ShowLinkHint(link);
-        bool hand = link != null && CommandModifier(e.Modifiers) || TaskAt(point) != null || DetailsOptionAt(point) != null ||
+        bool hand = link != null && CommandModifier(modifiers) || TaskAt(point) != null || DetailsOptionAt(point) != null ||
             FigureAt(point) != null || ImageAt(point) != null;
         Cursor = hand ? handCursor : textCursor;
     }
@@ -449,7 +466,7 @@ public sealed partial class EditorSurface
             e.PreventDefault();
             return;
         }
-        if (e.PhysicalKey is PhysicalKey.ShiftLeft or PhysicalKey.ShiftRight or PhysicalKey.ControlLeft or PhysicalKey.ControlRight) return;
+        if (PhysicalKeys.IsModifier(e.PhysicalKey)) return;
         bool vertical = e.PhysicalKey is PhysicalKey.ArrowUp or PhysicalKey.ArrowDown or PhysicalKey.PageUp or PhysicalKey.PageDown;
         if (!vertical) preferredX = null;
         if (!vertical && e.PhysicalKey is not (PhysicalKey.Home or PhysicalKey.End)) upstream = false;
