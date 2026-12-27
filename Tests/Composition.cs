@@ -192,6 +192,21 @@ static class Composition
         Key(PhysicalKey.KeyZ, ctrl);
         Expect(sample.Text);
 
+        const string withNote = "기존[^a] 문장\n\n[^a]: 설명";
+        foreach (bool cancel in new[] { false, true })
+        {
+            open(withNote);
+            ime.Selection = new(0, 3);
+            Start();
+            Preedit();
+            if (cancel) window.Ime.CancelComposition();
+            else Commit("한");
+            Expect(cancel ? " 문장\n설명" : "한 문장\n설명");
+            Checks.Eq(view.Editor.Doc.Blocks[^1].Note?.Number, 0, "마지막 참조를 한글로 교체하면 각주 내용만 보존");
+            Key(PhysicalKey.KeyZ, ctrl);
+            Checks.Eq(Markdown.Write(view.Editor.Doc), withNote, "조합 확정과 취소 모두 한 번에 각주 복원");
+        }
+
         const string withTable = "앞\n\n| 가 | 나 |\n| --- | --- |\n| 다 | 라 |\n\n## 뒤";
         foreach (bool deleteFirst in new[] { false, true })
         {

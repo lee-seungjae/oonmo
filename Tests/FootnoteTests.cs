@@ -67,9 +67,45 @@ static class FootnoteTests
         Eq(Markdown.Write(typed.Doc), "[^1] [설치법]\n\n[설치법]: /install", "각주 직접 입력과 한글 참조 이름 유지");
     }
 
+    private static void ImeReplacement()
+    {
+        const string raw = "앞[^a] 중간[^b] 끝\n\n[^b]: 두 번째\n\n[^a]: 첫";
+        foreach (var (start, end, used, offset) in new[] { (2, 6, "a", 1), (0, 2, "b", 4) })
+        foreach (bool deleteFirst in new[] { false, true })
+        {
+            var e = new Editor(Markdown.ReadFile(raw));
+            e.Select(start, end);
+            if (deleteFirst)
+            {
+                e.BeginImeReplacement();
+                e.Insert("한");
+            }
+            else
+            {
+                e.Compose("한", 1, 1);
+                e.FinishComposition();
+            }
+
+            Eq(e.Caret, start + 1, "조합 확정 후 본문 입력 위치 유지");
+            Eq(Numbers(e.Doc), "1", "남은 각주 참조에 즉시 첫 번호 부여");
+            var unused = e.Doc.Blocks[1].Note!;
+            var active = e.Doc.Blocks[2].Note!;
+            Eq((unused.Number, unused.Returns.Length), (0, 0), "참조가 사라진 각주 번호와 복귀 위치 해제");
+            Eq((active.Id, active.Number, active.Returns.Single()), (used, 1, offset), "인용 중인 각주의 순서와 복귀 위치 갱신");
+            string saved = Markdown.Write(e.Doc);
+            var reopened = Markdown.ReadFile(saved);
+            Eq((reopened.Text, Numbers(reopened)), (e.Doc.Text, Numbers(e.Doc)), "조합 확정 직후와 재열기의 각주 순서와 번호 일치");
+            e.Undo();
+            Eq((Markdown.Write(e.Doc), e.Anchor, e.Caret, e.CanUndo), (raw, start, end, false), "한 번에 원문과 선택 영역 복원");
+            e.Redo();
+            Eq(Markdown.Write(e.Doc), saved, "다시 실행해도 각주 재배치 유지");
+        }
+    }
+
     public static void Model()
     {
         AdjacentLinks();
+        ImeReplacement();
         var e = new Editor(Markdown.ReadFile(Raw));
         Eq(e.Doc.Text, "앞\uFFFC 중간\uFFFC 끝\uFFFC\n뒷문단\n첫 각주\n두 번째", "본문과 각주를 첫 참조 순서로 표시");
         Eq(Numbers(e.Doc), "1,2,1", "같은 각주는 이름의 대소문자와 관계없이 같은 번호");

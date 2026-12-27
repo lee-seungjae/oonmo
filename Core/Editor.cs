@@ -388,7 +388,6 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     private bool ShouldRefreshReferences(State next, bool editingText)
     {
-        if (SourceMode || next.Doc.Verbatim != null || ReferenceEquals(next.Doc, Doc)) return false;
         // 일반 글자 입력에서는 문서 전체의 정의를 비교하지 않는다.
         // 정의 한 곳의 입력도 블록을 떠나거나 저장할 때까지 기존 연결을 유지한다.
         if (editingText && Doc.Blocks.Count == next.Doc.Blocks.Count && Doc.Locate(Start).Index == Doc.Locate(End).Index)
@@ -399,11 +398,19 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         return !Definitions(Doc).SequenceEqual(Definitions(next.Doc));
     }
 
+    // 선택 교체의 실행 취소 기록은 조합 시작 때 만들지만 참조와 각주는 확정한 본문에 맞춘다.
+    private State UpdateReferencesAfterEdit(State next, bool editingText)
+    {
+        if (SourceMode || next.Doc.Verbatim != null || ReferenceEquals(next.Doc, Doc)) return next;
+        return ShouldRefreshReferences(next, editingText)
+            ? RefreshReferences(next)
+            : ArrangeNotes(SeparateFootnoteLinks(next, Doc));
+    }
+
     private void Apply(State next, bool typed = false, bool editingText = false)
     {
         if (next == Snapshot) return;
-        if (ShouldRefreshReferences(next, editingText)) next = RefreshReferences(next);
-        else if (!ReferenceEquals(next.Doc, Doc)) next = ArrangeNotes(SeparateFootnoteLinks(next, Doc));
+        next = UpdateReferencesAfterEdit(next, editingText);
         lastSwitch = null;
         // 직전 입력이 남긴 상태에서 그대로 이어 쓸 때만 첫 글자 직전의 기록을 공유한다.
         // 커서를 옮겼다가 돌아오면 새 상태이고, 조합 미리보기를 걷어 내면 원래 상태다.
@@ -661,7 +668,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     {
         if (Snapshot.ImeReplacement is { } selected) Snapshot = selected;
         var next = Replace(text);
-        Snapshot = commit && ShouldRefreshReferences(next, editingText: true) ? RefreshReferences(next) : next;
+        Snapshot = commit ? UpdateReferencesAfterEdit(next, editingText: true) : next;
     }
 
     public void Compose(string text, int a, int b)
