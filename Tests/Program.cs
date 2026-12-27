@@ -22,6 +22,7 @@ Diagrams.Model();
 FileSafety.Model();
 Images.Model();
 ImageCodecs.Run();
+ImagePlayback.Model();
 ImageResizing.Model();
 RemoteImages.Model();
 Tables.Model();
@@ -106,6 +107,7 @@ RunDesktop((lifetime, window) =>
     Images.Window(lifetime);
     FileSafety.Window(lifetime);
     ImageResizing.Window(lifetime);
+    ImagePlayback.Window(lifetime);
     RemoteImages.Window(lifetime);
     Tables.Window(lifetime);
     SlashMenuTests.Window();

@@ -14,7 +14,7 @@ static class RemoteImages
         </svg>
         """;
 
-    private sealed class Server(Func<Uri, CancellationToken, Task<HttpResponseMessage>> reply) : HttpMessageHandler
+    internal sealed class Server(Func<Uri, CancellationToken, Task<HttpResponseMessage>> reply) : HttpMessageHandler
     {
         public int Count;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)

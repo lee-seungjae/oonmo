@@ -7,7 +7,7 @@ namespace Oonmo;
 
 internal static class ImageStore
 {
-    internal static readonly string[] Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp"];
+    internal static readonly string[] Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif", "*.bmp", "*.svg"];
     private const int MaxBytes = 64 * 1024 * 1024;
     internal const long MaxPixels = 50_000_000;
 
@@ -47,13 +47,15 @@ internal static class ImageStore
 
     internal static async Task<byte[]> Read(Stream stream, CancellationToken token, int limit = MaxBytes)
     {
-        if (stream.CanSeek && stream.Length > limit) throw new InvalidDataException($"이미지 파일이 {limit >> 20}MB를 넘습니다.");
+        InvalidDataException TooLarge() => new(limit < 1024 * 1024
+            ? $"이미지 파일이 {limit >> 10}KiB를 넘습니다." : $"이미지 파일이 {limit >> 20}MiB를 넘습니다.");
+        if (stream.CanSeek && stream.Length > limit) throw TooLarge();
         using var data = new MemoryStream();
         var buffer = new byte[81920];
         int read;
         while ((read = await stream.ReadAsync(buffer, token)) > 0)
         {
-            if (data.Length + read > limit) throw new InvalidDataException($"이미지 파일이 {limit >> 20}MB를 넘습니다.");
+            if (data.Length + read > limit) throw TooLarge();
             data.Write(buffer, 0, read);
         }
         return data.ToArray();
@@ -85,8 +87,8 @@ internal static class ImageStore
                     var webp = WebPCodec.ReadInfo(bytes);
                     CheckSize(webp.Width, webp.Height);
                     break;
-                case ImageFormat.Gif when data.Length >= 13:
-                    CheckSize(ReadUInt16LittleEndian(data[6..]), ReadUInt16LittleEndian(data[8..]));
+                case ImageFormat.Gif:
+                    GifPlayback.Inspect(data);
                     break;
                 case ImageFormat.Bmp when data.Length >= 26:
                     if (ReadUInt32LittleEndian(data[14..]) == 12)
@@ -104,18 +106,43 @@ internal static class ImageStore
         }
     }
 
-    internal static Bitmap Decode(byte[] bytes)
+    internal static Bitmap Decode(byte[] bytes) => DecodeForDisplay(bytes).Bitmap;
+
+    private static (Bitmap Bitmap, byte[]? Svg, GifPlayback? Gif) DecodeForDisplay(byte[] bytes,
+        GifPlayback.Position? resume = null, string? localName = null, byte[]? remoteSvg = null)
     {
+        if (localName != null && IsSvg(localName))
+        {
+            var svg = StaticSvg.Sanitize(bytes);
+            return (StaticSvg.Resize(svg), svg, null);
+        }
         var format = ImageDecoder.DetectFormat(bytes);
         if (format is not (ImageFormat.Png or ImageFormat.Jpeg or ImageFormat.Gif or ImageFormat.WebP or ImageFormat.Bmp))
             throw new InvalidDataException("지원하지 않거나 손상된 이미지입니다.");
         // 디코더가 버퍼를 할당하기 전에 파일에 기록된 픽셀 수를 제한한다.
         try
         {
-            if (format == ImageFormat.Png) return PngImage.Decode(bytes);
-            return ImageDecoder.Decode(bytes, MaxPixels);
+            if (format == ImageFormat.Png) return (PngImage.Decode(bytes), remoteSvg, null);
+            if (format == ImageFormat.Gif)
+            {
+                GifPlayback.Inspect(bytes);
+                var animation = GifCodec.DecodeAnimation(bytes);
+                var gif = animation.FrameCount > 1 ? new GifPlayback(animation, resume) : null;
+                return (animation.RenderFrame(gif?.Index ?? 0), null, gif);
+            }
+            return (ImageDecoder.Decode(bytes, MaxPixels), null, null);
         }
         catch (NotSupportedException ex) { throw new InvalidDataException("지원하지 않는 이미지 형식 또는 크기입니다.", ex); }
+    }
+
+    private static bool IsSvg(string name) => name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+
+    // 삽입과 다른 이름으로 저장할 때도 표시와 같은 검사를 거치고, 원본 바이트만 보관한다.
+    private static async Task<byte[]> ReadOriginal(Stream stream, string name)
+    {
+        var data = await Read(stream, default, IsSvg(name) ? StaticSvg.MaxBytes : MaxBytes);
+        await Task.Run(() => DecodeForDisplay(data, localName: name).Bitmap.Dispose());
+        return data;
     }
 
     private static DocumentImage Pending(string name, byte[] bytes) =>
@@ -128,8 +155,7 @@ internal static class ImageStore
     {
         if (!Supported(file.Name)) throw new InvalidDataException("지원하지 않는 이미지 형식입니다.");
         await using var input = await file.OpenReadAsync();
-        var data = await Read(input, default);
-        await Task.Run(() => Decode(data).Dispose());
+        var data = await ReadOriginal(input, file.Name);
         return Pending(Path.GetFileName(file.Name), data);
     }
 
@@ -145,22 +171,29 @@ internal static class ImageStore
         RemoteImageSource? remote = null, bool cachedOnly = false) =>
         (await LoadForDisplay(image, directory, token, remote, cachedOnly)).Bitmap;
 
-    internal static async Task<(Bitmap Bitmap, byte[]? Svg)> LoadForDisplay(DocumentImage image,
-        string? directory, CancellationToken token, RemoteImageSource? remote, bool cachedOnly = false)
+    internal static async Task<(Bitmap Bitmap, byte[]? Svg, GifPlayback? Gif)> LoadForDisplay(DocumentImage image,
+        string? directory, CancellationToken token, RemoteImageSource? remote, bool cachedOnly = false,
+        GifPlayback.Position? resume = null)
     {
+        if (RemoteUri(image) is { } uri && remote != null)
+        {
+            var (bytes, svg) = await remote.Read(uri, token, cachedOnly);
+            return await Task.Run(() => DecodeForDisplay(bytes, resume, remoteSvg: svg), token);
+        }
         byte[] data;
-        byte[]? svg = null;
+        string name;
         if (!image.Data.IsEmpty)
+        {
             data = ImmutableCollectionsMarshal.AsArray(image.Data)!;
-        else if (RemoteUri(image) is { } uri && remote != null)
-            (data, svg) = await remote.Read(uri, token, cachedOnly);
+            name = Uri.UnescapeDataString(image.Target);
+        }
         else
         {
-            var path = Resolve(image, directory) ?? throw new FileNotFoundException();
-            await using var stream = File.OpenRead(path);
-            data = await Read(stream, token);
+            name = Resolve(image, directory) ?? throw new FileNotFoundException();
+            await using var stream = File.OpenRead(name);
+            data = await Read(stream, token, IsSvg(name) ? StaticSvg.MaxBytes : MaxBytes);
         }
-        return (await Task.Run(() => Decode(data), token), svg);
+        return await Task.Run(() => DecodeForDisplay(data, resume, name), token);
     }
 
     // 먼저 필요한 이미지를 저장한다. 성공한 뒤에만 해당 상대 경로를 본문에 기록한다.
@@ -189,8 +222,7 @@ internal static class ImageStore
                     {
                         // 다른 이름으로 저장할 때는 실제 이미지인지 확인한 파일만 새 폴더에 복사한다.
                         await using var input = File.OpenRead(original!);
-                        var data = await Read(input, default);
-                        await Task.Run(() => Decode(data).Dispose());
+                        var data = await ReadOriginal(input, original!);
                         bytes = ImmutableCollectionsMarshal.AsImmutableArray(data);
                     }
                     string name = Path.GetFileName(original ?? Uri.UnescapeDataString(image.Target));

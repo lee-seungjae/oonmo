@@ -36,13 +36,14 @@ public sealed partial class EditorSurface
         foreach (var (run, bounds) in row.Entry.Images)
         {
             var rect = bounds.Offset(row.X, row.Y);
-            if (!rect.Intersects(viewport)) continue;
+            if (!rect.Intersects(viewport) || row.TableClip is { } clip && !rect.Intersects(clip)) continue;
             var slot = run.Slot;
             var ink = row.Block.Content.Styles[run.Offset];
             var image = ink.Image!;
+            if (slot.Gif is { } gif) ShowGif(slot, image, gif);
             if (slot.Svg != null && resize == null)
             {
-                // 여러 위치에 같은 배지가 있으면 가장 큰 표시 크기 한 번만 그린다.
+                // 여러 위치에 같은 SVG가 있으면 가장 큰 표시 크기 한 번만 그린다.
                 int pixels = (int)MathF.Ceiling(rect.Width * scale);
                 svgWidths[slot] = Math.Max(pixels, svgWidths.GetValueOrDefault(slot));
             }

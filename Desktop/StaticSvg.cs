@@ -6,10 +6,11 @@ using AwAUI.Svg;
 
 namespace Oonmo;
 
-// 외부 배지는 도형과 텍스트만 새 SVG에 옮겨 한 번 그린다.
+// 로컬·외부 SVG에서 허용한 도형과 텍스트만 새 SVG로 옮긴다.
 // 원문의 스타일시트, 스크립트, 파일 참조 등은 렌더러로 전달하지 않는다.
 internal static class StaticSvg
 {
+    internal const int MaxBytes = 512 * 1024;
     private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
     private static readonly HashSet<string> Elements = [
         "svg", "g", "defs", "clipPath", "linearGradient", "radialGradient", "stop",
@@ -55,10 +56,10 @@ internal static class StaticSvg
 
     internal static byte[] Sanitize(byte[] bytes)
     {
-        if (bytes.Length > 512 * 1024) throw new InvalidDataException();
+        if (bytes.Length > MaxBytes) throw new InvalidDataException();
         using var reader = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings
         {
-            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 512 * 1024
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxBytes
         });
         var root = XElement.Load(reader);
         if (root.Name.LocalName != "svg") throw new InvalidDataException();
@@ -68,7 +69,7 @@ internal static class StaticSvg
         return safe.ToArray();
     }
 
-    // 외부 이미지는 창의 UI 스레드 밖에서도 그리므로 시스템 글꼴을 쓰는 엔진을 공유한다.
+    // 이미지는 창의 UI 스레드 밖에서도 그리므로 시스템 글꼴을 쓰는 엔진을 공유한다.
     private static readonly SvgParseOptions Options = new()
     {
         TextRenderer = new TextEngineSvgTextRenderer(new DefaultTextEngine(SystemFonts.CreateCollection()))
@@ -76,7 +77,7 @@ internal static class StaticSvg
 
     internal static byte[] Render(byte[] sanitized) => Draw(sanitized, null, PngCodec.Encode);
 
-    internal static Bitmap Resize(byte[] sanitized, int pixelWidth) => Draw(sanitized, pixelWidth, bitmap =>
+    internal static Bitmap Resize(byte[] sanitized, int? pixelWidth = null) => Draw(sanitized, pixelWidth, bitmap =>
     {
         var copy = new Bitmap(bitmap.Size, bitmap.Format);
         bitmap.CopyTo(copy);

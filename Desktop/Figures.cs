@@ -7,6 +7,8 @@ public sealed partial class EditorSurface
         public CancellationTokenSource? Pending;
         public Bitmap? Image;
         public byte[]? Svg;
+        public GifPlayback? Gif;
+        public GifPlayback.Position? Resume;
         public int RenderWidth;
         public string? Error;
         public float Ratio;
@@ -15,6 +17,9 @@ public sealed partial class EditorSurface
         {
             Pending?.Cancel();
             Pending = null;
+            // 화면에서 멀어져 버퍼를 해제할 때도 재생 위치만은 남긴다.
+            if (Gif != null) Resume = Gif.Pause();
+            Gif = null;
             Image?.Dispose();
             Image = null;
             Svg = null;
@@ -25,9 +30,11 @@ public sealed partial class EditorSurface
     private readonly Dictionary<DocumentImage, FigureSlot> images = [];
     private readonly Dictionary<FigureSlot, int> svgWidths = [];
 
-    // 표시 너비가 달라도 한 파일의 픽셀과 정제한 SVG는 공유한다.
+    private HashSet<GifPlayback> playingGifs = [], visibleGifs = [];
+
+    // 설명과 표시 너비가 달라도 같은 파일의 그림과 재생 위치는 공유한다.
     private static DocumentImage ImageKey(DocumentImage image) =>
-        image.Width == null ? image : image with { Width = null };
+        new("", image.Target) { Directory = image.Directory, Data = image.Data };
     internal IDiagramRenderer DiagramRenderer { get; set; } = new DiagramRenderer();
     internal event Action? DiagramRequested;
     internal bool DarkDiagrams { get; private set; }
@@ -55,6 +62,8 @@ public sealed partial class EditorSurface
     {
         foreach (var slot in images.Values) slot.Dispose();
         images.Clear();
+        playingGifs.Clear();
+        visibleGifs.Clear();
     }
 
     internal void ResetRemoteImages()
@@ -118,10 +127,13 @@ public sealed partial class EditorSurface
             if (pending.IsCancellationRequested) return;
             if (image != null)
             {
-                var (bitmap, svg) = await ImageStore.LoadForDisplay(image, Model.ImageDirectory, pending.Token, Model.RemoteImages);
+                var (bitmap, svg, gif) = await ImageStore.LoadForDisplay(image, Model.ImageDirectory,
+                    pending.Token, Model.RemoteImages, resume: slot.Resume);
                 if (pending.IsCancellationRequested) { bitmap.Dispose(); return; }
                 slot.Image = bitmap;
                 slot.Svg = svg;
+                slot.Gif = gif;
+                slot.Resume = null;
                 slot.RenderWidth = bitmap.Size.Width;
                 slot.NaturalWidth = bitmap.Size.Width;
                 slot.Ratio = (float)bitmap.Size.Height / bitmap.Size.Width;
@@ -156,6 +168,34 @@ public sealed partial class EditorSurface
         else cache.Remove(block);
         arranged = null;
         Refresh(follow);
+    }
+
+    private void ShowGif(FigureSlot slot, DocumentImage image, GifPlayback gif)
+    {
+        if (!visibleGifs.Add(gif) || playingGifs.Contains(gif)) return;
+        _ = gif.Play(bitmap =>
+        {
+            slot.Image?.Dispose();
+            slot.Image = bitmap;
+            if (bitmap != null) InvalidateVisual();
+            else
+            {
+                slot.Gif = null;
+                slot.Error = ImageStore.FailureMessage(image, Model.RemoteImages);
+                slot.Ratio = 0;
+                slot.NaturalWidth = float.PositiveInfinity;
+                InvalidateImage(slot);
+                Refresh(false);
+            }
+        });
+    }
+
+    private void PauseHiddenGifs()
+    {
+        foreach (var gif in playingGifs)
+            if (!visibleGifs.Contains(gif)) gif.Pause();
+        (playingGifs, visibleGifs) = (visibleGifs, playingGifs);
+        visibleGifs.Clear();
     }
 
     private async void RedrawSvg(FigureSlot slot, int width)

@@ -100,6 +100,7 @@ public sealed partial class EditorSurface
                 foreach (int i in codePanels) DrawCopyButton(i);
                 foreach (var (slot, width) in svgWidths) RedrawSvg(slot, width);
                 svgWidths.Clear();
+                PauseHiddenGifs();
                 DrawTableBars();
                 using var selectionClip = Clip(rows[Editor.Row].TableClip ?? viewport);
                 if (Editor.Current.Cell != null && IsFocused && !TableSelected(rows[Editor.Row]))
