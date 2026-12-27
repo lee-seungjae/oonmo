@@ -22,6 +22,7 @@ static class BlockPaste
         PlainLineBreaks();
         ParagraphBoundaries();
         TableBoundaries();
+        HeadingAtTaskStart();
         BeforeSetextHeading();
         ListBoundaries();
 
@@ -348,6 +349,25 @@ static class BlockPaste
             Check(edit, expected);
             edit.Undo();
             Eq(Markdown.Write(edit.Doc), source, "표 붙여넣기 취소 시 구분선 뒤의 원래 간격 복원");
+        }
+    }
+
+    private static void HeadingAtTaskStart()
+    {
+        foreach (var (source, clip, expected) in new[]
+        {
+            ("- [x]", "===\n본문\n---", "- [x] &nbsp;\n\n  ===\n  본문\n  ---"),
+            ("1. [x] 완료\r\n2. 다음", "제목\n===",
+                "1. [x] &nbsp;\r\n\r\n   제목\r\n   ===\r\n\r\n   완료\r\n\r\n2. 다음"),
+            ("- [ ] 할 일", "# 제목", "- [ ] \n  # 제목\n\n  할 일")
+        })
+        {
+            var original = Markdown.ReadFile(source);
+            var edit = new Editor(original);
+            edit.Paste(clip);
+            Check(edit, expected);
+            edit.Undo();
+            Eq(edit.Doc, original, "할 일 항목 맨 앞에 붙여넣은 제목을 실행 취소하면 원문 복원");
         }
     }
 

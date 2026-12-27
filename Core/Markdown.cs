@@ -1244,10 +1244,16 @@ public static partial class Markdown
     private static bool HasItemContent(Block block) =>
         block.Length > 0 || block.Source == EmptyChildPlaceholder || IsParagraphPlaceholder(block.Source);
 
+    // 원문을 유지한 밑줄 제목은 첫 줄이 일반 문단처럼 시작한다. 편집한 제목은 # 기호로 저장한다.
+    private static bool IsSetextHeading(Block block) =>
+        block.Leaf is Kind.H1 or Kind.H2 && block.Source.AsSpan().ContainsAny('\r', '\n');
+
     private static bool NeedsItemPlaceholder(Block item, Block next)
     {
         if (item.Leaf != Kind.Body || item.Length != 0 || next.Path.Shared() != item.Path.Length) return false;
-        if (next.Path.Length == item.Path.Length) return item.Kind != Kind.Task || next.Leaf == Kind.Body;
+        // 빈 체크박스가 바로 뒤의 밑줄 제목에 포함되지 않도록 첫 문단을 분리한다.
+        if (next.Path.Length == item.Path.Length)
+            return item.Kind != Kind.Task || next.Leaf == Kind.Body || IsSetextHeading(next);
         // 빈 글머리 바로 아래의 접기는 다시 읽을 때 항목의 첫 문단을 대신한다.
         // 체크박스나 중첩 항목의 숫자 참조가 이미 그 자리를 지키면 그대로 둔다.
         return next.Details != null && next.Path.Length == item.Path.Length + 1 &&
@@ -1332,8 +1338,7 @@ public static partial class Markdown
             (left.Leaf == Kind.Body || left.Cell != null)) return true;
         if (left.Leaf == Kind.Body && right is { IndentedCode: true, Source: not null } &&
             right.Path.Shared() == right.Path.Length) return true;
-        // 원문을 유지한 밑줄 제목은 첫 줄이 일반 문단처럼 시작한다. 편집한 제목은 # 기호로 저장한다.
-        bool setext = right.Leaf is Kind.H1 or Kind.H2 && right.Source.AsSpan().ContainsAny('\r', '\n');
+        bool setext = IsSetextHeading(right);
         if (left.Cell != null && right.Cell is { Header: false }) return false;
         if (left.Cell != null && right.Cell is { First: true }) return true;
         if (left.Cell != null || right.Cell != null)
