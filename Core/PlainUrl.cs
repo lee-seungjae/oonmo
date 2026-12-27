@@ -9,7 +9,11 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
     internal int LiteralEnd { get; init; }
     internal bool SplitByStyle { get; init; }
     internal bool TrailingReference { get; init; }
+    internal bool Bracketed { get; init; }
     public bool TrailingEscape { get; init; }
+
+    // 화면과 저장에는 원래 주소를 쓰고 마우스 안내와 실행에서만 경로를 인코딩한다.
+    public string Destination => EncodePathBackslashes(Address);
 
     // 문자 참조와 구분하려고 꺾쇠로 감쌀 때 주소가 끊기거나 역슬래시가 %5C로 바뀌면 안 된다.
     internal bool CanWrap => !Address.AsSpan().ContainsAny('<', '>', '\\');
@@ -33,6 +37,11 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
             label.StartsWith("xmpp:", StringComparison.OrdinalIgnoreCase)) return label;
         if (!label.StartsWith("https:", StringComparison.OrdinalIgnoreCase) &&
             !label.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return null;
+        return EncodePathBackslashes(label);
+    }
+
+    private static string EncodePathBackslashes(string label)
+    {
         // 브라우저가 경로의 역슬래시를 슬래시로 바꾸지 않도록 전달할 때만 인코딩한다.
         int slash = label.IndexOf('\\');
         if (slash < 0) return label;
@@ -136,6 +145,21 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
 
     private static bool TrailingPunctuation(char c) => c is '.' or ',' or ':' or '!' or '?' or '\'' or '"' or '*' or '_' or '~';
 
+    // 링크나 참조로 해석되지 않고 본문에 남은 대괄호만 주소의 경계로 쓴다.
+    // 쿼리의 a[]처럼 주소 자체에 포함된 짝은 건너뛴다.
+    private static int ClosingBracket(string text, int start, int limit)
+    {
+        int depth = 0;
+        for (int i = start; i < limit; i++)
+        {
+            char c = text[i];
+            if (char.IsWhiteSpace(c) || char.IsControl(c) || c is '<' or '>' or '\uFFFC') break;
+            if (c == '[') depth++;
+            if (c == ']' && depth-- == 0) return i;
+        }
+        return -1;
+    }
+
     // 주소 뒤에 서식이 다른 문장 부호만 붙었으면 주소 중간을 나눈 것이 아니다.
     private static bool ContinuesAfter(string text, int limit)
     {
@@ -156,8 +180,17 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
         if (start > runStart)
         {
             char prev = text[start - 1];
+            if (prev == '[')
+            {
+                // 기존 파일의 \[주소\]는 먼저 역슬래시를 풀어야 닫는 기호가 주소에 붙지 않는다.
+                if (source && start >= 2 && text[start - 2] == '\\') return null;
+                int close = ClosingBracket(text, start + prefix, limit);
+                if (close < 0 || !HasDomain(text, www ? start : start + prefix, close)) return null;
+                string label = text[start..close];
+                return new(start, close, www ? "http://" + label : label) { LiteralEnd = close, Bracketed = true };
+            }
             if (www && !char.IsWhiteSpace(prev) && prev is not ('(' or '*' or '_' or '~')) return null;
-            if (!www && (char.IsAsciiLetter(prev) || prev == '[')) return null;
+            if (!www && char.IsAsciiLetter(prev)) return null;
         }
 
         // <주소>로 감싼 경우에만 >가 경계다. 평문에서는 따옴표나 > 뒤의 글자도 주소에 포함된다.

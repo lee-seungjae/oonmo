@@ -194,7 +194,7 @@ public sealed partial class EditorSurface
             if (ink.IsObject) return null;
             if (ink.Link != null) return ink.Link;
             foreach (var url in row.Entry.AutoLinks)
-                if (index >= url.Start && index < url.End) return url.Address;
+                if (index >= url.Start && index < url.End) return url.Destination;
             return null;
         }
         return null;

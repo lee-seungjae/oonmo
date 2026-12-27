@@ -56,7 +56,7 @@ public static partial class Markdown
         // 원문에 직접 들어 있던 줄 바꿈 방지 공백과 코드 안의 글자는 변환 대상에서 뺀다.
         List<int>? entities = text.Contains(SpaceEntity, StringComparison.Ordinal) ? [] : null;
         var result = ParseInline(text, parent, depth, entities, 0, images, source, context, references);
-        if (parent.Link == null && (text.Contains('&') ||
+        if (parent.Link == null && (text.Contains('&') || text.Contains("[<", StringComparison.Ordinal) ||
             result.Text.Contains("www.", StringComparison.Ordinal)))
             result = RestorePlainUrls(result);
         if (entities is not { Count: > 0 }) return result;
@@ -70,7 +70,7 @@ public static partial class Markdown
         return result with { Text = new string(chars) };
     }
 
-    // 문자 참조와 경계를 나누려고 저장한 링크는 주소를 편집할 때 목적지도 함께 바뀌어야 한다.
+    // 문자 참조나 대괄호와 경계를 나누려고 저장한 링크는 다시 평문으로 편집한다.
     private static Rich RestorePlainUrls(Rich rich)
     {
         ImmutableArray<Ink>.Builder? styles = null;
@@ -88,7 +88,8 @@ public static partial class Markdown
             // 직접 입력한 &copy;는 평문으로 돌아가도 주소와 분리된다. 이미 ©로 풀린 경우에는
             // www. 주소도 꺾쇠 자동 링크처럼 표시 범위를 유지한다.
             Ink replacement;
-            if ((url.TrailingReference || www && target.AutoLink) && url.End == end && url.Address == target.Url && url.CanWrap)
+            if (url.End == end && url.Address == target.Url &&
+                (url.Bracketed || (url.TrailingReference || www && target.AutoLink) && url.CanWrap))
                 replacement = plain;
             else if (target is { Angled: true, AutoLink: false } && url.End > end &&
                 target.Url == "http://" + rich.Text[start..end])

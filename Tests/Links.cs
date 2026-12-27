@@ -52,6 +52,86 @@ static class Links
         }
     }
 
+    private static void BracketedUrls()
+    {
+        const string url = "https://example.org";
+        const string raw = "[" + url + "]";
+        const string saved = @"\[<https://example.org>\]";
+        foreach (var (address, destination) in new[]
+        {
+            (url, url), ("http://localhost/한글", "http://localhost/한글"),
+            ("www.example.org", "http://www.example.org"),
+            ("https://example.org/?a[]=1&b=2", "https://example.org/?a[]=1&b=2"),
+            (@"https://example.org/a\path", "https://example.org/a%5Cpath")
+        })
+        {
+            string text = $"앞[{address}]뒤";
+            var pasted = Type("");
+            pasted.Paste(text);
+            foreach (var editor in new[] { pasted, Type(text), new Editor(Markdown.ReadFile(text)) })
+            {
+                Eq(editor.Doc.Text, text, "대괄호와 주소를 글자 그대로 유지");
+                var link = PlainUrl.Find(text, 0, text.Length).Single();
+                Eq((link.Start, link.End, link.Destination), (2, text.Length - 2, destination), "대괄호 안쪽만 링크");
+                editor.Move(text.Length);
+                editor.Insert("!");
+                string md = Markdown.Write(editor.Doc);
+                if (address == url) Eq(md, "앞" + saved + "뒤!", "주소 뒤 이스케이프가 링크에 붙지 않게 저장");
+                var again = new Editor(Markdown.ReadFile(md));
+                Eq(again.Doc.Text, text + "!", "저장한 대괄호 링크의 표시 글자 유지");
+                Eq(again.Current.Content.Styles.All(s => s == default), true, "재열기 후에도 평문으로 편집");
+                again.Move(text.Length);
+                again.Insert("!");
+                Eq(Markdown.Write(again.Doc), md + "!", "대괄호 링크를 반복해 저장해도 기호 누적 없음");
+            }
+        }
+
+        var source = new Editor(Markdown.ReadFile(raw + "\n\n뒤"));
+        source.Move(source.Doc.Text.Length);
+        source.Insert("!");
+        Eq(Markdown.Write(source.Doc), raw + "\n\n뒤!", "편집하지 않은 대괄호 주소의 원문 유지");
+        var old = new Editor(Markdown.ReadFile(@"\[https://example.org\]"));
+        Eq(old.Doc.Text, raw, "기존 운모 파일의 닫는 대괄호 앞 역슬래시 숨김");
+        old.Move(raw.Length);
+        old.Insert("!");
+        Eq(Markdown.Write(old.Doc), saved + "!", "기존 표기도 편집한 뒤에는 자동 링크로 저장");
+        foreach (string tail in new[] { "(guide.md)", "\n\n" + raw + ": guide.md", "[안내]\n\n[안내]: guide.md" })
+        {
+            var doc = Markdown.ReadFile(raw + tail);
+            Eq((doc.Blocks[0].Text, doc.Blocks[0].Content.Styles[0].Link), (url, "guide.md"), "명시적 목적지와 참조 정의 우선");
+            Eq(Markdown.Write(doc), raw + tail, "원래 링크 문법 유지");
+        }
+        var withDefinition = new Editor(Markdown.ReadFile("본문\n\n" + raw + ": guide.md"));
+        withDefinition.Paste(raw);
+        Eq(withDefinition.Current.Content.Styles[0].Link, "guide.md", "붙여넣는 문서의 축약 참조 우선");
+        foreach (string other in new[] { "[" + url, "[https://]", "[https://e.org 두 단어]", "[그냥 글]" })
+            Eq(PlainUrl.Find(other, 0, other.Length).Any(), false, "주소 전체를 감싼 경우만 인식 " + other);
+    }
+
+    private static void UrlBackslashes()
+    {
+        foreach (string address in new[] { @"https://example.org/a\path", @"http://e.org/\one\two",
+            @"https://e.org?q=a\b", @"https://e.org/#a\b", "https://e.org/a%5Cb" })
+        {
+            var editor = Type("");
+            editor.Paste(address);
+            var link = PlainUrl.Find(editor.Doc.Text, 0, editor.Doc.Text.Length).Single();
+            Eq((link.End, link.Address), (address.Length, address), "역슬래시를 포함한 원래 자동 링크 범위");
+            Eq(link.Destination, address.Replace(@"\", "%5C"), "경로의 역슬래시만 한 번 인코딩");
+            Eq(Markdown.ReadFile("<" + address + ">").Blocks[0].Content.Styles[0].Link, link.Destination, "꺾쇠 링크와 같은 목적지");
+            Eq(Markdown.Write(editor.Doc), address, "붙여넣은 역슬래시를 파일에 그대로 저장");
+            editor.Select(0, editor.Doc.Text.Length);
+            Eq(editor.CopySelection().PlainText, address, "자동 링크 복사 시 인코딩하지 않음");
+        }
+        foreach (string address in new[] { @"https://example.org\path", @"https://example.org\@other.org/path" })
+        {
+            var link = PlainUrl.Find(address, 0, address.Length).Single();
+            Eq((link.End, LinkAddress.Parse(link.Destination)), (address.Length, (LinkAddress?)null), "호스트의 역슬래시는 범위만 유지하고 실행 차단");
+        }
+        const string local = @"C:\docs\test.md";
+        Eq(PlainUrl.Find(local, 0, local.Length).Any(), false, "Windows 경로는 자동 링크에서 제외");
+    }
+
     private static void AngleLinks()
     {
         const string url = "https://example.org";
@@ -681,6 +761,8 @@ static class Links
         PlainUrlWhitespace();
         PlainUrlReferences();
         AutoLinkBoundaries();
+        BracketedUrls();
+        UrlBackslashes();
         AngleLinks();
         FormattedUrlLabels();
         AutoLinks.Model();
@@ -940,6 +1022,33 @@ static class Links
         Eq((launched.Count, surface.Editor.Row), (7, 3), "왼쪽 여백을 눌러도 링크를 열거나 숨겨진 열로 이동하지 않음");
         window.Resize(originalWidth);
         launched.Clear();
+        foreach (string address in new[] { "https://example.org", @"https://example.org/a\path" })
+        {
+            open("");
+            window.Clipboard.SetTextAsync("[" + address + "]").GetAwaiter().GetResult();
+            Press(PhysicalKey.KeyV, ctrl);
+            WaitForUi(() => !window.Model.Busy);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Click(At(0, 0.5), ctrl);
+                Click(At(surface.Length - 1, 0.5), ctrl);
+                Eq(launched.Count, 0, "양쪽 대괄호는 클릭 범위 밖");
+                Click(At(1, 0.2), ctrl);
+                Click(At(surface.Length - 2, 0.8), ctrl);
+                string target = address.Replace(@"\", "%5C");
+                Eq(launched.Select(u => u.OriginalString).SequenceEqual([target, target]), true, "주소의 양 끝을 눌러 같은 목적지 열기");
+                launched.Clear();
+                if (pass == 0) open(Markdown.Write(surface.Editor.Doc));
+            }
+        }
+        open(@"https://example.org/a\path");
+        Click(At(surface.Length - 1, 0.5), ctrl);
+        Eq(launched.Single().OriginalString, "https://example.org/a%5Cpath", "평문 주소의 경로 역슬래시 인코딩");
+        launched.Clear();
+        open(@"https://example.org\path");
+        Click(At(2, 0.5), ctrl);
+        Click(At(surface.Length - 1, 0.5), ctrl);
+        Eq(launched.Count, 0, "호스트에 역슬래시가 있으면 앞부분도 실행하지 않음");
         const string plain = "https://example.org/path_(x)";
         open("앞 (" + plain + ")! www.example.org/~user");
         int end = 3 + plain.Length;

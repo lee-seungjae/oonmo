@@ -1548,18 +1548,18 @@ public static partial class Markdown
                 if (breakParts.Contains(i)) parts[i] = parts[i].Replace("\n", "<br>");
     }
 
-    // 주소 뒤의 &copy;를 \&copy;로만 쓰면 GitHub가 역슬래시까지 주소로 읽는다.
+    // 주소 뒤의 &copy;나 닫는 대괄호만 이스케이프하면 GitHub가 역슬래시까지 주소로 읽는다.
     // 저장할 때만 클릭 범위를 분리해 꺾쇠 자동 링크나 일반 링크(www.)로 쓴다.
     private static IEnumerable<(int Start, int End, Ink Style)> InlineRuns(Rich rich)
     {
         foreach (var (start, end, ink) in rich.Runs())
         {
             int cursor = start;
-            if (ink.Target == null && !ink.Has(Mark.Code) && rich.Text.AsSpan(start, end - start).Contains('&'))
+            if (ink.Target == null && !ink.Has(Mark.Code) && rich.Text.AsSpan(start, end - start).ContainsAny('&', '['))
             {
                 foreach (var url in PlainUrl.Find(rich.Text, start, end))
                 {
-                    if (!url.TrailingReference || !url.CanWrap) continue;
+                    if (!url.Bracketed && !(url.TrailingReference && url.CanWrap)) continue;
                     if (cursor < url.Start) yield return (cursor, url.Start, ink);
                     bool auto = rich.Text.AsSpan(url.Start, url.End - url.Start).SequenceEqual(url.Address);
                     yield return (url.Start, url.End, ink with { Target = new(url.Address, AutoLink: auto) });
