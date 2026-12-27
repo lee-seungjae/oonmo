@@ -187,12 +187,12 @@ public sealed partial class EditorSurface
             if (row.OuterTop > point.Y) break;
             if (row.Bottom <= point.Y || row.Block.Cell != null && !row.CellBox.Contains(point)) continue;
             if (row.Figure != null || row.Clipped(point)) return null;
-            if (row.ObjectAt(point) is int at) return row.Block.Content.Styles[at].Link;
+            if (row.ObjectAt(point) is int at) return row.Block.Content.Styles[at].DisplayLink;
             int index = row.CharacterAt(point, out bool inside);
             if (!inside || (uint)index >= (uint)row.Block.Length) return null;
             var ink = row.Block.Content.Styles[index];
             if (ink.IsObject) return null;
-            if (ink.Link != null) return ink.Link;
+            if (ink.HasLinkSyntax) return ink.DisplayLink;
             foreach (var url in row.Entry.AutoLinks)
                 if (index >= url.Start && index < url.End) return url.Destination;
             return null;

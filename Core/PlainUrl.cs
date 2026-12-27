@@ -29,15 +29,16 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
     internal static bool IsAngleAddress(ReadOnlySpan<char> text) =>
         AbsoluteUri.IsMatch(text) || Email.IsMatch(text);
 
-    // GitHub에서 링크를 제거하는 URI도 꺾쇠 표기는 저장할 수 있게 목적지만 생략한다.
-    internal static string? AngleDestination(string label)
+    // GitHub는 첫 슬래시 앞에 콜론이 있으면 허용된 스킴만 링크로 표시한다.
+    internal static string? DisplayDestination(string url, bool autoLink)
     {
-        if (!label.Contains(':')) return "mailto:" + label;
-        if (label.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ||
-            label.StartsWith("xmpp:", StringComparison.OrdinalIgnoreCase)) return label;
-        if (!label.StartsWith("https:", StringComparison.OrdinalIgnoreCase) &&
-            !label.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return null;
-        return EncodePathBackslashes(label);
+        int separator = url.AsSpan().IndexOfAny(':', '/');
+        if (separator < 0 || url[separator] == '/') return autoLink ? "mailto:" + url : url;
+        if (url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("xmpp:", StringComparison.OrdinalIgnoreCase)) return url;
+        if (!url.StartsWith("https:", StringComparison.OrdinalIgnoreCase) &&
+            !url.StartsWith("http:", StringComparison.OrdinalIgnoreCase)) return null;
+        return autoLink ? EncodePathBackslashes(url) : url;
     }
 
     private static string EncodePathBackslashes(string label)

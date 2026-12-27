@@ -133,7 +133,7 @@ public sealed partial class EditorSurface
             else dc.DrawImage(slot.Image, rect);
             if (selected) SelectionBorder(rect, 4);
             else if (slot.Image == null) dc.StrokeRoundRect(new(rect, 4), Border, new(1));
-            if (ink.Link != null) Line(rect.Left, rect.Bottom + 1, rect.Right, rect.Bottom + 1, Accent);
+            if (ink.DisplayLink != null) Line(rect.Left, rect.Bottom + 1, rect.Right, rect.Bottom + 1, Accent);
         }
     }
 }

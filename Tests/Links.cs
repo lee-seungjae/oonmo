@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using AwAUI.Text;
 using Oonmo;
 using static Checks;
 
@@ -720,6 +721,25 @@ static class Links
         Eq(Markdown.Write(recovered.Doc), mixed + "[**하**나](b.md)" + mixed, "복구 후 가운데 링크의 모든 서식을 함께 변경");
     }
 
+    private static void LinkDisplay()
+    {
+        foreach (string raw in new[] { "[전화](tel:1588-1234 \"대표\")", "[전화](TEL&#58;1234)",
+            "[파일](file:///tmp/test)", "[문자](sms:1234)", "[전화][번호]\n\n[번호]: tel:1234" })
+        {
+            var block = Markdown.ReadFile(raw).Blocks[0];
+            var style = EditorSurface.StyleFor(block, block.Content.Styles[0]);
+            var plain = EditorSurface.StyleFor(block, default);
+            Eq((style.Color, style.Decoration), (plain.Color, plain.Decoration), $"GitHub가 링크를 제거한 문구는 일반 글자로 표시 {raw}");
+        }
+        foreach (string url in new[] { "HTTPS://example.org", "mailto:team@example.org", "xmpp:team@example.org",
+            "#제목", "안내.md", "./a:b", "//example.org:8080", "" })
+        {
+            var block = Markdown.ReadFile($"[안내]({url})").Blocks[0];
+            var style = EditorSurface.StyleFor(block, block.Content.Styles[0]);
+            Eq(style.Decoration, TextDecorationLine.Underline, $"GitHub에서 링크인 주소는 밑줄 유지 {url}");
+        }
+    }
+
     private static void DocumentLinks()
     {
         static LinkAddress? Read(string raw) =>
@@ -927,6 +947,7 @@ static class Links
         RemoveMixedLinks();
         PasteUrl();
         LinkReferences();
+        LinkDisplay();
         DocumentLinks();
         var editor = new Editor(Markdown.Read("앞**제주**도뒤"));
         editor.Select(4, 1);
@@ -1361,6 +1382,28 @@ static class Links
         Press(PhysicalKey.Escape);
 
         launched.Clear();
+        const string phone = "[고객센터](tel:1588-1234 \"대표\")";
+        open(phone);
+        window.MouseMove(At(2, 0.2), ctrl);
+        Eq(surface.Cursor, "text", "전화번호 링크에서 편집 포인터 유지");
+        Eq(window.Model.Message.Contains("tel:"), false, "전화번호 주소 안내 생략");
+        Click(At(2, 0.2), ctrl);
+        Eq((surface.Editor.Caret, launched.Count), (2, 0), "전화번호 문구를 Ctrl+클릭해도 본문 편집");
+        window.TextInput("만족");
+        Eq(Markdown.Write(surface.Editor.Doc), phone.Replace("고객", "고객만족"), "편집 후에도 전화번호와 링크 제목 보존");
+        Press(PhysicalKey.KeyK, ctrl);
+        Eq(window.Input("LinkAddress").Value, "tel:1588-1234", "Ctrl+K로 기존 전화번호 주소 확인");
+        window.TextInput(Address);
+        Press(PhysicalKey.Enter);
+        Eq(surface.Editor.CurrentLink, Address, "전화번호를 웹 링크로 교체");
+        open("[team@example.org](tel:1234)");
+        window.MouseMove(At(2, 0.5), ctrl);
+        Eq(surface.Cursor, "text", "전화번호 링크의 표시 문구를 이메일로 다시 연결하지 않음");
+        surface.Editor.Move(2);
+        Press(PhysicalKey.KeyK, ctrl);
+        Click(Center(window.Get("RemoveLinkButton")));
+        Eq(Markdown.Write(surface.Editor.Doc), "team@example.org", "Ctrl+K로 전화번호 링크 해제");
+
         foreach (string raw in new[] { "xmpp:team@example.org", "<xmpp:team@example.org>",
             "mailto:team@example.org?subject=hello", "<mailto:team@example.org?body=text>",
             "[메일](mailto:team@example.org?bcc=other@example.org)", "<mailto:team@example.org,other@example.org>" })

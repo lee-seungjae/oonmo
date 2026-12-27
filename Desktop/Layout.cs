@@ -256,6 +256,7 @@ public sealed partial class EditorSurface
     internal static TextStyle StyleFor(Block b, Ink ink)
     {
         bool inline = b.Kind != Kind.Code && (ink.IsKeycap || ink.Has(Mark.Code));
+        bool link = ink.DisplayLink != null;
         float size = SizeFor(b);
         float fontSize = ink.IsKeycap ? 11 : inline && !IsHeading(b) ? size * InlineLayout.CodeScale : size;
         if (ink.Has(Mark.Superscript | Mark.Subscript)) fontSize *= 0.75f;
@@ -267,10 +268,10 @@ public sealed partial class EditorSurface
             LineHeight = inline ? LineHeight.Multiple(IsHeading(b) ? 1.25f : 1.5f) : null,
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
-            Color = ink.Link != null ? LinkInk : b.Kind is Kind.H6 or Kind.Definition or Kind.Footnote ||
+            Color = link ? LinkInk : b.Kind is Kind.H6 or Kind.Definition or Kind.Footnote ||
                 b.Quoted && (b.Alert == null || b.Path.Skip(1).Any(s => s.Kind == ContainerKind.Quote)) ? MutedInk : BodyInk,
             Decoration = (ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
-                (ink.Has(Mark.Underline) || ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None)
+                (ink.Has(Mark.Underline) || link ? TextDecorationLine.Underline : TextDecorationLine.None)
         };
     }
 

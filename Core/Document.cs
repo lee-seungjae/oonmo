@@ -22,8 +22,9 @@ internal sealed record LinkTarget(string Url, string? Title = null, bool Angled 
     internal ReferenceUse? Reference { get; init; }
     // 문자 참조를 풀면 표시 글자와 원문의 길이가 달라질 수 있다.
     internal int SourceLength => (SourceUrl ?? Url).Length;
-    // 꺾쇠 안의 글자를 보존하면서 화면에서 사용할 목적지만 따로 구한다.
-    internal string? Address => AutoLink ? PlainUrl.AngleDestination(Url) : Url;
+    // 명시적으로 작성한 링크는 화면에서 평문으로 보이더라도 주소를 편집할 수 있다.
+    internal string? Address => AutoLink ? DisplayAddress : Url;
+    internal string? DisplayAddress => PlainUrl.DisplayDestination(Url, AutoLink);
     internal string? TitleText => Markdown.DecodeLinkTitle(Title);
 }
 
@@ -50,6 +51,7 @@ public readonly record struct Ink(Mark Marks, string? Link = null, DocumentImage
     public bool SharesKey(Ink other) => ReferenceEquals(Key, other.Key);
     internal LinkTarget? Target { get; init; } = Link == null ? null : new(Link);
     public bool HasLinkSyntax => Target != null;
+    public string? DisplayLink => Target?.DisplayAddress;
     public string? Link
     {
         get => Target?.Address;
