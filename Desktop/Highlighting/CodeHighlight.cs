@@ -32,17 +32,14 @@ internal sealed class CodeHighlight(int length) : CodeColorizerBase(null, null)
         _ => Tone.Constant
     };
 
-    internal static ILanguage? Resolve(string info)
-    {
-        if (string.IsNullOrWhiteSpace(info)) return null;
-        // 언어 뒤에 붙은 파일 이름 등의 정보는 저장을 위해 원문에 그대로 둔다.
-        string id = info.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0];
-        return Languages.FindById(id.ToLowerInvariant());
-    }
+    internal static IEnumerable<ILanguage> Supported => Languages.All;
+
+    internal static ILanguage? Resolve(string id) =>
+        string.IsNullOrWhiteSpace(id) ? null : Languages.FindById(id.ToLowerInvariant());
 
     internal static Tone[] Analyze(Block block)
     {
-        if (block.Text.Length == 0 || Resolve(block.Language) is not { } language) return [];
+        if (block.Text.Length == 0 || Resolve(block.CodeLanguage) is not { } language) return [];
         var highlight = new CodeHighlight(block.Text.Length);
         try
         {

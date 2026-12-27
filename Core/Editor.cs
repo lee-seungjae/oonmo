@@ -1672,6 +1672,25 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         Apply(new(next, pos, pos));
     }
 
+    public bool CanSetCodeLanguage => !SourceMode && Current is { Kind: Kind.Code, IsFigure: false } &&
+        (!HasSelection || Doc.Locate(Anchor).Index == Row);
+
+    public void SetCodeLanguage(string name)
+    {
+        if (!CanSetCodeLanguage || Composition != null || name.Contains('`') || name.Any(char.IsWhiteSpace)) return;
+        var block = Current;
+        string old = block.CodeLanguage;
+        if (old == name) return;
+        int start = block.Language.IndexOf(old, StringComparison.Ordinal);
+        string suffix = block.Language[(start + old.Length)..];
+        // 언어를 지워도 뒤에 남은 첫 단어가 새 언어로 해석되면 안 된다.
+        if (name.Length == 0 && suffix.Length > 0) name = "text";
+        string info = block.Language[..start] + name + suffix;
+        var changed = block with { Language = info, Source = null, UnclosedFence = null, IndentedCode = false };
+        if (changed.IsFigure || info == block.Language) return;
+        Apply(Snapshot with { Doc = Doc.Change(Row, 1, changed) });
+    }
+
     private bool TryEnterCodeBlock(Block row)
     {
         // 원문에서 읽은 예문이나 이미 서식이 있는 글자는 언어 이름으로 소비하지 않는다.

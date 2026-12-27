@@ -91,10 +91,14 @@ internal sealed partial class MainWindow
     {
         highlighted = (index + choices.Length) % choices.Length;
         Refresh();
+        RevealMenuItem("SlashMenu", "Slash" + choices[highlighted].Id);
+    }
+
+    private void RevealMenuItem(string menu, string option)
+    {
         Root!.RequestAfterLayout(() =>
         {
-            if (choices.Length == 0 || Find("SlashMenu") is not { ScrollController: { } scroll } box ||
-                Find("Slash" + choices[highlighted].Id) is not { } item) return;
+            if (Find(menu) is not { ScrollController: { } scroll } box || Find(option) is not { } item) return;
             var view = box.GetBoundingClientRect();
             var row = item.GetBoundingClientRect();
             float delta = Math.Min(0, row.Top - view.Top - 7) + Math.Max(0, row.Bottom - view.Bottom + 7);

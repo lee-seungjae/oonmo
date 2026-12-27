@@ -133,6 +133,80 @@ internal sealed partial class MainWindow
         }
     }
 
+    private static readonly AwAUI.Svg.SvgDocument LanguageCheck = Icon("M4 12L10 18L20 6");
+    private CodeLanguage CurrentLanguage => CodeLanguage.From(Model.Editor.Current.CodeLanguage);
+    private string languageQuery = "";
+    private CodeLanguage[] languages = [];
+    private int languageIndex;
+
+    private void ShowLanguages() => Model.Edit(() =>
+    {
+        if (!Model.Editor.CanSetCodeLanguage) return;
+        FilterLanguages("");
+        OpenPanel("Languages", "LanguageSearch");
+    });
+
+    private void FilterLanguages(string query)
+    {
+        languageQuery = query;
+        var current = CurrentLanguage;
+        languages = CodeLanguage.Search(query, current).ToArray();
+        languageIndex = string.IsNullOrWhiteSpace(query) && current != CodeLanguage.Plain ? 1 : 0;
+        Refresh();
+        Root!.RequestAfterLayout(() => Find("LanguageList")?.ScrollController?.JumpTo(0, 0));
+    }
+
+    private void ChooseLanguage(CodeLanguage language)
+    {
+        Dismiss();
+        // 같은 언어를 다시 고르면 원래 별칭과 펜스 표기를 유지한다.
+        if (language != CurrentLanguage) Model.Edit(() => Model.Editor.SetCodeLanguage(language.Id));
+    }
+
+    private void LanguageMenu(Div box, float height)
+    {
+        box.Class = "popup menu language-menu";
+        box.AriaLabel = "코드 언어 선택";
+        box.Children.Add(Box("language-search",
+            Edit("LanguageSearch", languageQuery, "언어 검색 또는 직접 입력", FilterLanguages),
+            new AwAUI.UI.Svg(Icons["SearchButton"])
+            {
+                Width = 17, Height = 17,
+                Style = "position:absolute;left:9px;top:8px;color:#536665;pointer-events:none;"
+            }));
+        var list = new Div
+        {
+            Id = "LanguageList", Ref = RefFor("LanguageList"), Class = "language-list",
+            Style = FormattableString.Invariant($"max-height:{Math.Min(306, height - 54)}px;")
+        };
+        box.Children.Add(list);
+        var current = CurrentLanguage;
+        if (languages.Length == 0)
+            list.Children.Add(Box("small", languageQuery.Trim().ToLowerInvariant() is "math" or "mermaid"
+                ? "수식과 다이어그램은 삽입 메뉴에서 추가하세요." : "언어 이름을 한 단어로 입력하세요."));
+        for (int i = 0; i < languages.Length; i++)
+        {
+            var lang = languages[i];
+            string id = "LanguageOption" + i;
+            var check = Box("check-space");
+            if (current == lang) check.Children.Add(new AwAUI.UI.Svg(LanguageCheck) { Width = 16, Height = 16 });
+            var button = new Button
+            {
+                Id = id, Ref = RefFor(id), Key = id, TabIndex = -1, AriaLabel = lang.Name,
+                Class = i == languageIndex ? "slash-item linked" : "slash-item",
+                OnPointerDown = e => e.PreventDefault(),
+                OnClick = _ => ChooseLanguage(lang),
+                Children = { check, Box("grow ellipsis", lang.Name) }
+            };
+            if (lang.Custom && lang != current)
+                button.Children.Add(Box("small", "직접 지정"));
+            else if (lang.Id.Length > 0 && !lang.Id.Equals(lang.Name.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+                button.Children.Add(Box("small", lang.Id));
+            list.Children.Add(button);
+            if (lang == current && string.IsNullOrWhiteSpace(languageQuery)) list.Children.Add(Box("menu-rule"));
+        }
+    }
+
     private void OpenPanel(string name, string first)
     {
         panel = name;
@@ -155,6 +229,7 @@ internal sealed partial class MainWindow
             "PropertyMenu" => propertyAnchor,
             "AlertMenu" => alertAnchor,
             "Styles" => Find("ParagraphButton")!.GetBoundingClientRect(),
+            "Languages" => Find("LanguageButton")!.GetBoundingClientRect(),
             "Insert" => Find("InsertButton")!.GetBoundingClientRect(),
             "Table" => Find("TableButton")!.GetBoundingClientRect(),
             _ => Surface.GetCaretRect().Offset(Surface.Bounds.X, Surface.Bounds.Y)
@@ -164,6 +239,7 @@ internal sealed partial class MainWindow
             "PropertyMenu" => (205, 292),
             "AlertMenu" => (198, 206),
             "Insert" => (232, 0),
+            "Languages" => (248, 0),
             "Link" => (356, 270), "Table" => (336, 304), _ => (184, 0)
         };
         var size = Root!.ViewportSize;
@@ -202,6 +278,7 @@ internal sealed partial class MainWindow
                 box.Children.Add(Box("small", "켠 뒤에는 모든 문서에서 외부 이미지를 불러옵니다. 이미지 서버에 내 IP 주소와 요청 시각이 기록될 수 있습니다."));
                 break;
             case "Insert": InsertMenu(box); break;
+            case "Languages": LanguageMenu(box, size.Height - y - 8); break;
             case "Styles":
                 box.AriaLabel = "문단 스타일";
                 bool canFormatBlock = Model.CanFormatBlock;
@@ -249,6 +326,20 @@ internal sealed partial class MainWindow
     private void PanelKey(KeyEvent e)
     {
         if (e.PhysicalKey == PhysicalKey.Escape) Dismiss();
+        else if (panel == "Languages" && e.PhysicalKey is PhysicalKey.Enter or PhysicalKey.NumpadEnter)
+        {
+            if (languages.Length > 0) ChooseLanguage(languages[languageIndex]);
+        }
+        else if (panel == "Languages" && e.PhysicalKey is PhysicalKey.ArrowUp or PhysicalKey.ArrowDown)
+        {
+            if (languages.Length > 0)
+            {
+                int delta = e.PhysicalKey == PhysicalKey.ArrowUp ? -1 : 1;
+                languageIndex = (languageIndex + delta + languages.Length) % languages.Length;
+                Refresh();
+                RevealMenuItem("LanguageList", "LanguageOption" + languageIndex);
+            }
+        }
         else if (panel == "Link" && e.PhysicalKey == PhysicalKey.Enter && Field("LinkLabel")?.IsFocused == true)
             Field("LinkAddress")?.Focus();
         else if (panel == "Link" && e.PhysicalKey == PhysicalKey.Enter && Field("LinkAddress")?.IsFocused == true)

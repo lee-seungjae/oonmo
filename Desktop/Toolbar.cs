@@ -102,7 +102,8 @@ internal sealed partial class MainWindow
             {
                 e.PreventDefault();
                 toolDown = true;
-                cancelled = false;
+                // 바깥 클릭으로 닫히는 언어 메뉴가 버튼에서 손을 뗄 때 다시 열리지 않도록 한다.
+                cancelled = id == "LanguageButton" && panel == "Languages";
             },
             OnClick = _ =>
             {
@@ -111,11 +112,24 @@ internal sealed partial class MainWindow
                 run();
             }
         };
-        if (id is "ParagraphButton" or "InsertButton")
+        if (id is "ParagraphButton" or "InsertButton" or "LanguageButton")
         {
-            bool paragraph = id == "ParagraphButton";
-            button.Class += paragraph ? " paragraph" : " insert";
-            button.Children.Add(paragraph ? Label("ParagraphLabel", Model.ParagraphStyle, "ellipsis") : Box("", "삽입"));
+            switch (id)
+            {
+                case "ParagraphButton":
+                    button.Class += " paragraph";
+                    button.Children.Add(Label("ParagraphLabel", Model.ParagraphStyle, "ellipsis"));
+                    break;
+                case "LanguageButton":
+                    button.Class += " language";
+                    button.Children.Add(Label("LanguageLabel", CurrentLanguage.Name, "grow ellipsis"));
+                    button.AriaLabel = "코드 언어 " + CurrentLanguage.Name;
+                    break;
+                default:
+                    button.Class += " insert";
+                    button.Children.Add(Box("", "삽입"));
+                    break;
+            }
             button.Children.Add(new AwAUI.UI.Svg(Icons["ParagraphButton"]) { Width = 18, Height = 18, Style = "pointer-events:none;" });
         }
         else button.Children.Add(new AwAUI.UI.Svg(Icons[id]) { Width = 22, Height = 22, Style = "pointer-events:none;" });
@@ -147,6 +161,20 @@ internal sealed partial class MainWindow
         return Tool(id + "Button", command.Hint, command.Run, command.Enabled);
     }
 
+    private Node FormatTools()
+    {
+        if (Model.Editor.CanSetCodeLanguage)
+            return Box("row format-tools code-tools", Box("small", "언어"),
+                Tool("LanguageButton", "코드 언어 선택", ShowLanguages, active: panel == "Languages"));
+        return Box("row format-tools",
+            Tool("BoldButton", "굵게   Ctrl+B", () => Model.Toggle(Mark.Bold), Model.CanFormatInline, Model.Bold),
+            Tool("ItalicButton", "기울임   Ctrl+I", () => Model.Toggle(Mark.Italic), Model.CanFormatInline, Model.Italic),
+            Tool("UnderlineButton", "밑줄   Ctrl+U", () => Model.Toggle(Mark.Underline), Model.CanFormatInline, Model.Underline),
+            Tool("StrikeButton", "취소선   Ctrl+Shift+X", () => Model.Toggle(Mark.Strike), Model.CanFormatInline, Model.Strike),
+            Tool("HighlightButton", "하이라이트   Ctrl+Shift+H", () => Model.Toggle(Mark.Highlight), Model.CanFormatInline, Model.Highlight),
+            Tool("CodeButton", "인라인 코드   Ctrl+E", () => Model.Toggle(Mark.Code), Model.CanFormatInline, Model.InlineCode));
+    }
+
     private Node Toolbar() => Box("row toolbar",
         Tool("UndoButton", "실행 취소   Ctrl+Z", Model.Undo, Model.CanUndo),
         Tool("RedoButton", "다시 실행   Ctrl+Shift+Z", Model.Redo, Model.CanRedo),
@@ -160,12 +188,7 @@ internal sealed partial class MainWindow
         Tool("ListSpacingButton", Model.ListSpacingHint, Model.ToggleListSpacing, Model.CanToggleListSpacing, Model.LooseList),
         Tool("QuoteButton", "인용문", () => Model.ToggleBlock(Kind.Quote), Model.CanFormatBlock, Model.Quote),
         Box("separator"),
-        Tool("BoldButton", "굵게   Ctrl+B", () => Model.Toggle(Mark.Bold), Model.CanFormatInline, Model.Bold),
-        Tool("ItalicButton", "기울임   Ctrl+I", () => Model.Toggle(Mark.Italic), Model.CanFormatInline, Model.Italic),
-        Tool("UnderlineButton", "밑줄   Ctrl+U", () => Model.Toggle(Mark.Underline), Model.CanFormatInline, Model.Underline),
-        Tool("StrikeButton", "취소선   Ctrl+Shift+X", () => Model.Toggle(Mark.Strike), Model.CanFormatInline, Model.Strike),
-        Tool("HighlightButton", "하이라이트   Ctrl+Shift+H", () => Model.Toggle(Mark.Highlight), Model.CanFormatInline, Model.Highlight),
-        Tool("CodeButton", "인라인 코드   Ctrl+E", () => Model.Toggle(Mark.Code), Model.CanFormatInline, Model.InlineCode),
+        FormatTools(),
         Box("separator"),
         InsertTool("Link"), InsertTool("Image"), InsertTool("Table"),
         Tool("InsertButton", "삽입", ShowInsertMenu));

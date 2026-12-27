@@ -108,6 +108,12 @@ internal static class CodeHighlighting
         Eq(RedKeyword(), true, "실행 취소 후 키워드 색상 복원");
         open(Fence.Replace("Py title=example.py", "unknown"));
         Eq(RedKeyword(), false, "미지원 언어는 평문으로 표시");
+        window.Click("LanguageButton");
+        window.TextInput("py");
+        window.Click("LanguageOption0");
+        Eq(RedKeyword(), true, "도구 모음에서 언어를 바꾸면 즉시 구문 강조 적용");
+        window.Model.Undo();
+        Eq(RedKeyword(), false, "언어 변경을 취소하면 이전 색상 복원");
         surface.Editor.Move(at);
         window.TextInput("x");
         Eq(surface.Editor.Current.Text, Python.Insert(at, "x"), "미지원 언어의 코드도 편집 가능");

@@ -141,6 +141,11 @@ internal abstract class WindowView : Component
         .tool { background:transparent;padding:0;flex:0 1 38px;min-width:24px;height:33px; }
         .tool.paragraph { flex-basis:104px;min-width:76px;gap:4px;font-size:13px; }
         .tool.insert { flex-basis:72px;min-width:56px;gap:4px;font-size:13px; }
+        .format-tools { flex:0 1 228px;min-width:144px;gap:0; }
+        .code-tools { justify-content:center;gap:10px;padding:0 8px; }
+        .code-tools .small { flex-shrink:0;white-space:nowrap; }
+        .tool.language { flex-basis:148px;background:white;border:1px solid #c9d8d4;padding:0 6px 0 10px;gap:5px;font-size:13px; }
+        .tool.language.linked { border-color:#459488;background:#eaf4f0; }
         .tool:hover { background:#e4efea; }
         .toolbar-tooltip { position:absolute;left:0;top:0;z-index:5;pointer-events:none;white-space:pre-wrap;
             background:#202d31;color:white;font-size:13px;padding:5px 11px;border-radius:6px; }
@@ -157,6 +162,13 @@ internal abstract class WindowView : Component
             .toolbar-menu .menu-rule { margin:3px 8px; }
         }
         .slash-item:hover { background:#eaf4f0; }
+        .language-menu { padding:8px;gap:6px; }
+        .language-search { position:relative; }
+        .language-search input { width:100%;padding-left:31px;font-size:13px; }
+        .language-search input:focus-visible { outline:1px solid #459488; }
+        .language-list { display:flex;flex-direction:column;overflow-y:auto; }
+        .language-list .slash-item { font-size:13px;gap:7px; }
+        .check-space { width:16px;flex-shrink:0; }
         .slash-icon { width:23px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:bold; }
         .warning { background:#fff1cf;padding:6px 16px; }
         .find { right:23px;top:9px;width:478px;z-index:2; }

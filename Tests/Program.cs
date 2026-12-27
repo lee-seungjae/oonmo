@@ -19,6 +19,7 @@ if (args is ["--roundtrip", .. var options])
 FrontmatterTests.Model();
 SourceEditing.Model();
 CodeHighlighting.Model();
+CodeLanguages.Model();
 Diagrams.Model();
 FormulaTests.Model();
 FileSafety.Model();
@@ -656,6 +657,7 @@ RunDesktop((lifetime, window) =>
     SourceEditing.Window(window, files, Key, ctrl);
     TypingHistory.Window(window, Open, Key, ctrl);
     CodeHighlighting.Window(window, Open);
+    CodeLanguages.Window(window, Open);
     CodeCopy.Window(window, Open);
     GitHubLayout.Document(window, Open);
     GitHubLayout.Bullets(window, Open, Key);
@@ -824,11 +826,12 @@ RunDesktop((lifetime, window) =>
     Eq(Markdown.Write(workspace.Editor.Doc), "1. 나", "잘라낸 항목을 빈 문서에 붙여넣으면 1부터 시작");
     Notifications.Window(window, ime);
     Open("```\ncode\n```");
-    ClickAt(Center(window.Get("BoldButton")));
-    Eq(window.Get("BoldButton").HasClass("linked"), false, "unsupported formatting cannot leave a toggle checked");
+    Eq(window.Visible("BoldButton"), false, "코드 안에서 굵게 버튼을 숨김");
+    Key(PhysicalKey.KeyB, ctrl);
+    Eq(window.Model.Bold, false, "코드 안에서 굵게 단축키 무시");
     Eq(workspace.Editor.CanUndo, false, "unsupported formatting creates no undo step");
     workspace.Editor.Select(0, 4);
-    Eq(!window.Get("ItalicButton").IsDisabled, false, "selection within a code block cannot be styled");
+    Eq(window.Visible("LanguageButton"), true, "코드 안에서 선택해도 언어 선택 유지");
     workspace.Editor.Toggle(Mark.Italic);
     Eq(workspace.Editor.CanUndo, false, "ignored formatting does not create an undo step");
     workspace.Editor.SetKind(Kind.Body);

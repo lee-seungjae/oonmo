@@ -233,6 +233,8 @@ public sealed record Block(Kind Leaf, Rich Content, string Eol, string? Source =
         IsList ? Marker?.Style ?? Kind.Bullet : Kind.Body;
     public string Text => Content.Text;
     public int Length => Content.Length;
+    // 펜스 정보 문자열의 첫 단어만 언어다. 뒤에 붙은 파일 이름 등은 그대로 보관한다.
+    public string CodeLanguage => Language.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
     public bool IsMath => Kind == Kind.Code && Language.Equals("math", StringComparison.OrdinalIgnoreCase);
     public bool IsFigure => IsMermaid || IsMath;
     public bool IsMermaid => Kind == Kind.Code && Language.Equals("mermaid", StringComparison.OrdinalIgnoreCase);
