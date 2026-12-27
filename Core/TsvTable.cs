@@ -4,16 +4,26 @@ namespace Oonmo;
 public sealed class TsvTable
 {
     private readonly List<string> cells;
+    private readonly string source;
     public int Rows => cells.Count / Columns;
     public int Columns { get; }
     public string this[int row, int column] => cells[row * Columns + column];
     internal string NewLine { get; }
 
-    private TsvTable(List<string> cells, int columns, string newLine)
+    private TsvTable(List<string> cells, int columns, string source)
     {
         this.cells = cells;
+        this.source = source;
         Columns = columns;
-        NewLine = newLine;
+        NewLine = Markdown.FirstNewLine(source);
+    }
+
+    public Document ToTextFragment()
+    {
+        // 셀을 다시 조립하면 따옴표가 사라지므로 원문에서 마지막 행 구분자만 뺀다.
+        string text = source.ReplaceLineEndings("\n");
+        if (text.EndsWith('\n')) text = text[..^1];
+        return new([new Block(Kind.Body, Rich.Plain(text), "")], NewLine);
     }
 
     public static TsvTable? Parse(string text)
@@ -55,6 +65,6 @@ public sealed class TsvTable
             if (text[i++] == '\r' && i < text.Length && text[i] == '\n') i++;
             if (i == text.Length) break;
         }
-        return cells.Count > columns ? new(cells, columns, Markdown.FirstNewLine(text)) : null;
+        return cells.Count > columns ? new(cells, columns, text) : null;
     }
 }

@@ -14,13 +14,17 @@ internal static class TablePaste
 
         foreach (string nl in new[] { "\n", "\r", "\r\n" })
         {
-            var data = TsvTable.Parse(("열1\t열2\t열3\n\t\"첫 줄\n둘째\t줄\"\"끝\"\"\"\t\n\t\t\n").ReplaceLineEndings(nl))!;
+            const string rows = "열1\t열2\t열3\n\t\"첫 줄\n둘째\t줄\"\"끝\"\"\"\t\n\t\t";
+            var data = TsvTable.Parse(rows.ReplaceLineEndings(nl) + nl)!;
             Eq((data.Rows, data.Columns, data[1, 1]), (3, 3, "첫 줄\n둘째\t줄\"끝\""), "따옴표 안의 개행과 탭, 겹따옴표 복원");
             Eq((data[1, 0], data[1, 2], data[2, 2]), ("", "", ""), "첫 셀과 마지막 셀 및 빈 행 보존");
             var editor = new Editor(Markdown.Read(""));
             editor.PasteTable(data, true);
             Eq(editor.Doc.NewLine, nl, "빈 문서는 첫 개행을 따름");
             Eq(Markdown.Read(Markdown.Write(editor.Doc)).Text, editor.Doc.Text, "셀 안의 줄바꿈과 빈칸 저장 후 재열기");
+            var text = data.ToTextFragment();
+            Eq(text.Text, rows, "텍스트에서는 따옴표와 셀 안의 개행, 빈 행의 탭까지 유지");
+            Eq(Markdown.ReadFile(Markdown.WriteSource(text)).Text, rows, "텍스트로 저장 후 다시 열어도 빈 셀과 탭 유지");
         }
 
         const string raw = "**항목**\tA|B\r\n[글](a)\t\"한 줄\r\n두 줄\"";
@@ -103,16 +107,41 @@ internal static class TablePaste
         WaitForUi(() => !model.Busy);
         Eq((editor.Current.Text, editor.Doc.Blocks[4].Text), ("", "이름"), "빈 머리글 다음에 첫 행 삽입");
 
+        void PasteText(string value)
+        {
+            Copy(value);
+            Paste();
+            Dialog().Click("PasteText");
+            WaitForUi(() => !model.Busy);
+        }
+
+        string rows = Sample.TrimEnd('\r', '\n').ReplaceLineEndings("\n");
+        foreach (string nl in new[] { "\n", "\r\n", "\r" })
+        {
+            open("");
+            PasteText(Sample.ReplaceLineEndings(nl));
+            var doc = model.Editor.Doc;
+            Eq(doc.Blocks.Count, 1, "텍스트로 붙여넣으면 빈 문단 없이 모든 행을 한 문단에 삽입");
+            Eq((doc.Text, model.Editor.Caret), (rows, rows.Length), "마지막 행 구분자는 빼고 마지막 셀 뒤에 커서 배치");
+            string saved = Markdown.WriteSource(doc);
+            Eq(saved, rows.Replace("\n", "  " + nl), "행 사이에 빈 줄 없이 원래 개행으로 저장");
+            var reopened = Markdown.ReadFile(saved);
+            Eq((reopened.Blocks.Count, reopened.Text), (1, rows), "다시 열어도 문단 수와 탭, 줄바꿈 유지");
+        }
+
         const string text = "**글**\t2\n3\t4";
-        open("");
-        Copy(text);
-        Paste();
-        Dialog().Click("PasteText");
-        WaitForUi(() => !model.Busy);
-        Eq(model.Editor.Doc.Text, text, "텍스트 붙여넣기는 탭과 서식 기호 유지");
+        open("앞선택뒤");
+        editor = model.Editor;
+        editor.Select(3, 1);
+        PasteText(text);
+        Eq((editor.Current.Text, editor.Caret), ("앞" + text + "뒤", 1 + text.Length), "선택 영역에 탭과 서식 기호를 평문으로 삽입");
+        Eq(Markdown.ReadFile(Markdown.WriteSource(editor.Doc)).Text, editor.Doc.Text, "다시 열어도 마크다운 기호 유지");
         model.Undo();
+        Eq((editor.Doc.Text, editor.Anchor, editor.Caret), ("앞선택뒤", 3, 1), "한 번에 역방향 선택까지 복원");
+        open("");
         Paste(plain: true);
-        Eq((model.Busy, model.Editor.Doc.Text), (false, text), "Ctrl+Shift+V는 대화상자를 거치지 않음");
+        Eq((model.Busy, model.Editor.Doc.Text, model.Editor.Doc.Blocks.Count), (false, text, 2),
+            "Ctrl+Shift+V는 대화상자 없이 줄마다 별도 문단으로 삽입");
 
         open("~~~\n코드\n~~~");
         Paste();

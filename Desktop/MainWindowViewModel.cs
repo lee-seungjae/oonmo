@@ -423,7 +423,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         if (Editor.CanInsertTable && text != null && TsvTable.Parse(text) is { } table)
         {
             var choice = await chooseTablePaste(table);
-            if (choice == TablePasteChoice.Text) Editor.Insert(text, false);
+            if (choice == TablePasteChoice.Text) Editor.Paste(table.ToTextFragment());
             else if (choice is TablePasteChoice.FirstRowHeader or TablePasteChoice.BlankHeader)
                 Editor.PasteTable(table, choice == TablePasteChoice.FirstRowHeader);
         }
