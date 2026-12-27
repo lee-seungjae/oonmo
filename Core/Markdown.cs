@@ -1121,8 +1121,10 @@ public static partial class Markdown
                 value = details.Opening ?? (details.Open ? "<details open>" : "<details>");
             else if (block.IsList && i + 1 < doc.Blocks.Count && NeedsItemPlaceholder(block, doc.Blocks[i + 1]))
                 value = SpaceEntity;
+            // 알림은 본문이 한 줄도 없으면 GitHub에서 종류 표식만 있는 일반 인용이 된다.
             else if (block.Leaf == Kind.Body && !block.IsList && (block.Kind != Kind.Quote ||
-                !block.Path[^1].IsStart || i + 1 < doc.Blocks.Count && doc.Blocks[i + 1].Path.Shared() >= block.Path.Length) &&
+                !block.Path[^1].IsStart || block.Length == 0 && block.Path[^1].Alert != null ||
+                i + 1 < doc.Blocks.Count && doc.Blocks[i + 1].Path.Shared() >= block.Path.Length) &&
                 string.IsNullOrEmpty(block.Source) && block.Text.AsSpan().Trim(' ').IsEmpty &&
                 block.Content.Styles.All(s => s.Link == null && !s.IsKeycap &&
                     (s.Marks & ~(Mark.Bold | Mark.Italic)) == Mark.Plain))

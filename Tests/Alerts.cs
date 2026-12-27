@@ -95,6 +95,12 @@ internal static class Alerts
         Eq(AllAlerts(), true, "한글로 다섯 종류 찾기");
         w.Click("SlashTip");
         Eq((model.Editor.Current.Alert, model.Editor.Doc.Text), ((AlertKind?)AlertKind.Tip, ""), "빈 알림에서 입력 대기");
+        files.NextSave = new MemoryFile("빈 팁.md", "");
+        model.Save();
+        files.NextOpen = files.NextSave;
+        model.LoadFixture();
+        Eq((model.Editor.Current.Alert, model.Editor.Doc.Text), ((AlertKind?)AlertKind.Tip, ""), "빈 팁을 저장하고 다시 열어도 입력 대기");
+        w.Surface.Focus();
         w.TextInput("첫째");
         Key(PhysicalKey.Enter);
         w.TextInput("둘째");
@@ -135,6 +141,17 @@ internal static class Alerts
         foreach (var kind in Enum.GetValues<AlertKind>())
         {
             string header = $"> [!{kind.ToString().ToUpperInvariant()}]\n";
+            var cleared = new Editor(Markdown.ReadFile(header + "> 가"));
+            cleared.Select(0, 1);
+            cleared.Delete(true);
+            string empty = Markdown.Write(cleared.Doc);
+            Eq(empty, header + "> &nbsp;", "마지막 글자를 지운 알림의 빈 본문 보존");
+            var resumed = new Editor(Markdown.ReadFile(empty));
+            Eq((resumed.Current.Alert, resumed.Doc.Text), ((AlertKind?)kind, ""), "빈 알림의 종류와 본문 복원");
+            Eq(Markdown.Write(resumed.Doc), empty, "재저장해도 빈 본문 표기는 하나만 유지");
+            resumed.Insert("나");
+            Eq(Markdown.Write(resumed.Doc), header + "> 나", "다시 입력하면 빈 본문 표기 제거");
+
             const string body = "> 설치 전 **버전** 확인\n>\n> 두 번째 문단";
             var e = new Editor(Markdown.Read(header + body));
             Eq(e.Doc.Text, "설치 전 버전 확인\n두 번째 문단", "알림 표식은 본문에서 제외");
@@ -160,7 +177,7 @@ internal static class Alerts
 
         foreach (string raw in new[]
         {
-            "> [!NOTE]", "> [!TIP]\n>", "> [!TIP] 같은 줄\n> 다음", "> [!other]\n> 내용",
+            "> [!NOTE]", "> [!TIP]\n>", "> [!NOTE]\n> ", "> [!TIP] 같은 줄\n> 다음", "> [!other]\n> 내용",
             "> 평범한 인용\n> [!TIP]\n> 내용", "> [!NOTE]\n> ---", "> `[!NOTE]`\n> 내용",
             "- > [!TIP]\n  > 내용", "> > [!TIP]\n> > 내용", "    > [!TIP]\n    > 코드",
             "```md\n> [!WARNING]\n> 내용\n```", "<details>\n<summary>제목</summary>\n\n> [!NOTE]\n> 내용\n\n</details>"
