@@ -265,7 +265,7 @@ public static partial class Markdown
         // 밑줄 제목은 편집하면 한 줄짜리 # 문법으로 다시 쓴다.
         return new(kind, content, "", original)
         {
-            Lines = sourceMap != null && !setext && original != null ? sourceMap.Finish(content.Length) : []
+            Lines = sourceMap != null && !setext ? sourceMap.Finish(content.Length) : []
         };
     }
 
@@ -640,8 +640,40 @@ public static partial class Markdown
         if (!collect && source.Contains("<details", StringComparison.OrdinalIgnoreCase)) ReadDetails(blocks, images);
         if (!collect && source.Contains("[!", StringComparison.Ordinal))
             ReadAlerts(blocks, newline, document, references);
-        if (!collect && !document && source.Contains('<')) ProtectLiteralDetails(blocks);
+        if (!collect && !document)
+        {
+            if (lines.Length > 1) PreparePastedLines(blocks);
+            if (source.Contains('<')) ProtectLiteralDetails(blocks);
+        }
         return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble));
+    }
+
+    // 외부 조각 전체가 서식 없는 본문이면 문단 안의 개행만 Shift+Enter로 바꾼다.
+    // 빈 줄로 구분한 문단과 이미 해석한 강제 개행은 그대로 둔다.
+    private static void PreparePastedLines(ImmutableList<Block>.Builder blocks)
+    {
+        if (!blocks.Any(b => b.Lines.Length > 0)) return;
+        bool plain = blocks.All(b => b.Leaf == Kind.Body && b.Path.IsEmpty && b.Content.Styles.All(s => s == default));
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var block = blocks[i];
+            if (block.Lines.IsEmpty) continue;
+            char[]? text = null;
+            if (plain)
+            {
+                foreach (var line in block.Lines)
+                {
+                    int end = line.Start + line.Length;
+                    if (line.Eol.Length > 0 && block.Text[end] == ' ')
+                        (text ??= block.Text.ToCharArray())[end] = '\n';
+                }
+            }
+            // 개행을 바꿨거나 양끝 공백을 보호해야 하는 문단은 원래 줄을 재사용하지 않는다.
+            if (text != null)
+                blocks[i] = block with { Content = block.Content with { Text = new string(text) }, Source = null, Lines = [] };
+            else if (block.Source == null)
+                blocks[i] = block with { Lines = [] };
+        }
     }
 
     // 접기와 목록까지 확정한 뒤 최상위 인용의 첫 문단만 검사한다.

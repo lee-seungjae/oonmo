@@ -848,7 +848,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         // 양쪽에 공백을 둔 단독 기호(예: " + ")는 빈 목록이나 인용으로 바꾸지 않는다.
         bool paddedMarker = paste.Blocks is [{ Kind: Kind.Bullet or Kind.Quote, Length: 0 }] &&
             text is [' ' or '\t', .., ' ' or '\t'] && text.AsSpan().Trim(" \t").Length == 1;
-        if (paddedMarker || paste.Blocks is [{ Kind: Kind.Body }] && paste.Text == text)
+        // 여러 줄을 일반 입력으로 넘기면 문단 안에서 유지한 개행까지 새 문단이 된다.
+        if (paddedMarker || paste.Blocks is [{ Kind: Kind.Body }] && paste.Text == text && !text.Contains('\n'))
             Insert(text, false);
         else Paste(paste, focusTable: false, newLine);
     }

@@ -19,6 +19,7 @@ static class BlockPaste
         UnclosedFences();
         IndentedCodeAfterList();
         ClipboardLineEndings();
+        PlainLineBreaks();
         ParagraphBoundaries();
         TableBoundaries();
         BeforeSetextHeading();
@@ -145,6 +146,47 @@ static class BlockPaste
         var target = Type("앞");
         target.Paste(copy.CopySelection());
         Check(target, "앞\n\n- 가\n- 나");
+    }
+
+    private static void PlainLineBreaks()
+    {
+        foreach (string nl in new[] { "\n", "\r\n", "\r" })
+        {
+            var editor = Type("");
+            var before = editor.Doc;
+            editor.Paste("사과\n배\n포도\n\n다음 줄\n끝\n".ReplaceLineEndings(nl));
+            Eq(editor.Doc.Blocks.Count, 2, "평문에서 빈 줄만 문단 구분");
+            Eq(editor.Doc.Blocks[0].Text, "사과\n배\n포도", "외부 평문의 줄바꿈 유지");
+            Eq(editor.Doc.NewLine, nl, "평문 첫 붙여넣기의 개행 방식 유지");
+            Check(editor, "사과  \n배  \n포도\n\n다음 줄  \n끝".ReplaceLineEndings(nl));
+            editor.Undo();
+            Eq(editor.Doc, before, "여러 줄 붙여넣기를 한 번에 취소");
+        }
+
+        var middle = new Editor(Markdown.ReadFile("앞뒤\r\n\r\n기존\r\n문단"));
+        middle.Move(1);
+        middle.Paste(" 첫 줄\n둘째 줄 ");
+        Eq((middle.Current.Text, middle.Caret), ("앞 첫 줄\n둘째 줄 뒤", "앞 첫 줄\n둘째 줄 ".Length), "문장 사이 평문의 양끝 공백과 캐럿 유지");
+        Check(middle, "앞 첫 줄  \r\n둘째 줄 뒤\r\n\r\n기존\r\n문단");
+
+        var breaks = Type("");
+        breaks.Paste("한 줄  \n두 줄\n세 줄");
+        Check(breaks, "한 줄  \n두 줄  \n세 줄");
+
+        var copy = new Editor(Markdown.ReadFile("사과\n배\n포도"));
+        copy.Select(0, copy.Doc.Text.Length);
+        var target = Type("");
+        target.Paste(copy.CopySelection());
+        Eq(target.Current.Text, "사과 배 포도", "운모 내부 복사에서는 원래 문단의 표시 유지");
+
+        foreach (string markdown in new[] { "# 제목", "- 항목", "> 인용", "**강조**", "[문서](a.md)", "| 값 |\n| --- |\n| 가 |" })
+        {
+            var rich = Type("");
+            string clip = "앞\n뒤\n\n" + markdown;
+            rich.Paste(clip);
+            Eq(rich.Doc.Blocks[0].Text, "앞 뒤", "서식이 있으면 조각 전체에 마크다운 개행 적용 " + markdown);
+            Check(rich, clip);
+        }
     }
 
     private static void ListBoundaries()
