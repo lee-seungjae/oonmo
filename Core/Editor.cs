@@ -249,7 +249,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
 
     public void ApplyMermaid(string source) => ApplyFigure(source, "mermaid");
 
-    public bool CanInsertMath => !SourceMode && !HasSelection && Current.Kind is not
+    public bool CanInsertInlineMath => !SourceMode && !HasSelection && Current.Kind is not
         (Kind.Code or Kind.Rule or Kind.Summary or Kind.Definition or Kind.Footnote) && !Style.Has(Mark.Code);
 
     public void ApplyMath(string source, bool display)
@@ -261,7 +261,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         if (SelectedLabel?.Formula != null) { EditLabel(source); return; }
-        if (!CanInsertMath) return;
+        if (!CanInsertInlineMath) return;
         var label = MathSyntax.Create(CleanInput(source));
         var (index, at) = Doc.Locate(Caret);
         var value = Current.Content;

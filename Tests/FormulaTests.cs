@@ -113,6 +113,16 @@ internal static class FormulaTests
         Eq(Markdown.Read("> $$\n> x_1\n> $$").Blocks.Single().Text, "x_1", "인용 안의 독립 수식");
         DisplayDelimiters();
         Eq(Inline(Markdown.Read("| 값 |\n| --- |\n| $a\\|b$ |")).Single(), "a|b", "표 안의 수식");
+        var table = Markdown.Read("| 수식 |\n| --- |\n| 앞뒤 |");
+        var cell = new Editor(table);
+        int at = table.Start(1) + 1;
+        cell.Move(at);
+        Eq(cell.CanInsertInlineMath, true, "표 셀에서 인라인 수식 삽입 가능");
+        cell.ApplyMath("x", display: true);
+        Eq((cell.Doc, cell.Caret, cell.CanUndo), (table, at, false), "표 셀에서 독립 수식 적용 시 문서와 캐럿, 실행 취소 기록 유지");
+        cell.ApplyMath("x", display: false);
+        Eq((cell.Current.Kind, cell.Current.Text, Inline(cell.Doc).Single()),
+            (Kind.Cell, "앞\uFFFC뒤", "x"), "표 셀의 캐럿 위치에 인라인 수식 삽입");
         var inside = new Editor(Markdown.Read("**앞 $a*b*c + [x](z) + `code`$ 뒤**"));
         Eq(inside.Doc.Text, "앞 \uFFFC 뒤", "수식 내부의 강조·링크·코드 격리");
         Eq(inside.Current.Content.Styles.All(s => s.Has(Mark.Bold)), true, "수식 바깥 서식 유지");
@@ -217,7 +227,7 @@ internal static class FormulaTests
         e.Move(e.Doc.Text.Length);
         Eq(e.Current.Text, "$x$와 $$x^2$$, $y$, $$z$$", "각주 안의 달러는 서식과 링크 안에서도 글자");
         Eq(Inline(e.Doc).Single(), "x", "각주 밖의 수식만 해석");
-        Eq(e.CanInsertMath, false, "각주에서 수식 삽입 비활성화");
+        Eq(e.CanInsertInlineMath, false, "각주에서 인라인 수식 삽입 비활성화");
         e.ApplyMath("a", true);
         e.ApplyMath("b", false);
         Eq(Markdown.Write(e.Doc), raw, "각주에 수식을 적용해도 원문 유지");

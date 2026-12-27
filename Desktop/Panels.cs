@@ -69,7 +69,7 @@ internal sealed partial class MainWindow
             "Footnote" => new("각주", () => Model.Edit(editor.InsertFootnote), editor.CanInsertFootnote),
             "InlineMath" => editor.SelectedLabel?.Formula != null
                 ? new("인라인 수식", () => ShowFormula(false), Caption: "인라인 수식 편집")
-                : new("인라인 수식", () => ShowFormula(false), editor.CanInsertMath),
+                : new("인라인 수식", () => ShowFormula(false), editor.CanInsertInlineMath),
             "DisplayMath" => FigureCommand(true),
             "Mermaid" => FigureCommand(false),
             "Rule" => new("구분선", () => Model.Edit(editor.InsertRule), editor.CanInsertRule),
