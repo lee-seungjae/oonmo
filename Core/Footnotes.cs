@@ -7,6 +7,7 @@ namespace Oonmo;
 public sealed record Footnote(string Id)
 {
     public int Number { get; internal init; }
+    public bool IsUnused { get; internal init; } = true;
     public ImmutableArray<int> Returns { get; internal init; } = [];
 }
 
@@ -67,7 +68,7 @@ internal static class Footnotes
     internal static Document Arrange(Document doc, out ImmutableArray<int> moved, bool sourceOrder = false)
     {
         moved = [];
-        if (doc.IsSource || !doc.Text.Contains('\uFFFC') && !doc.Blocks.Any(b => b.Note?.Number > 0)) return doc;
+        if (doc.IsSource || !doc.Text.Contains('\uFFFC') && !doc.Blocks.Any(b => b.Note is { IsUnused: false })) return doc;
         var definitions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < doc.Blocks.Count; i++)
         {
@@ -78,6 +79,7 @@ internal static class Footnotes
         var blocks = doc.Blocks.ToBuilder();
         var numbers = new Dictionary<int, int>();
         var ordered = new List<int>();
+        HashSet<string>? unresolved = null;
         for (int i = 0; i < blocks.Count; i++)
         {
             var block = blocks[i];
@@ -91,6 +93,9 @@ internal static class Footnotes
                     if (numbers.TryAdd(index, ordered.Count + 1)) ordered.Add(index);
                     number = numbers[index];
                 }
+                // 중복 정의로 번호를 매기지 못해도 본문에 참조가 있으면 미사용이 아니다.
+                else if (block.Note == null)
+                    (unresolved ??= new(StringComparer.OrdinalIgnoreCase)).Add(label.FootnoteId!);
                 if (number == label.FootnoteNumber) continue;
                 styles ??= block.Content.Styles.ToBuilder();
                 styles[at] = styles[at] with { Label = label with { FootnoteNumber = number } };
@@ -113,9 +118,10 @@ internal static class Footnotes
             if (block.Note is { } note)
             {
                 int number = i < first ? 0 : i - first + 1;
+                bool unused = number == 0 && unresolved?.Contains(note.Id) != true;
                 var targets = number == 0 ? ImmutableArray<int>.Empty : returns[number - 1].ToImmutable();
-                if (number != note.Number || !targets.AsSpan().SequenceEqual(note.Returns.AsSpan()))
-                    blocks[i] = block with { Note = note with { Number = number, Returns = targets } };
+                if (number != note.Number || unused != note.IsUnused || !targets.AsSpan().SequenceEqual(note.Returns.AsSpan()))
+                    blocks[i] = block with { Note = note with { Number = number, IsUnused = unused, Returns = targets } };
             }
             else if (block.Text.Contains('\uFFFC'))
                 foreach (var (at, label) in References(block))

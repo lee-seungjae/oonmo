@@ -274,9 +274,11 @@ static class FootnoteTests
         edited.Move(1);
         edited.Delete(false);
         Eq(edited.Doc.Blocks[^1].Note?.Number, 0, "마지막 참조 삭제 시 정의는 보존");
+        Eq(edited.Doc.Blocks[^1].Note!.IsUnused, true, "마지막 참조를 지우면 미사용 각주로 표시");
         Eq(Markdown.Write(edited.Doc).Contains("[^2]: 첫줄"), true, "고아 정의 보존");
         edited.Undo();
         Eq(Numbers(edited.Doc), "1,0", "마지막 참조 삭제 취소");
+        Eq(edited.Doc.Blocks[^1].Note!.IsUnused, false, "참조를 복원하면 미사용 표시 해제");
         foreach (var sample in new[] { "# 제목[^a]", "> 인용[^a]", "- 목록[^a]", "| 열 |\n|---|\n| 셀[^a] |",
             "<details>\n<summary>접기</summary>\n\n내용[^a]\n\n</details>" })
         {
@@ -303,8 +305,14 @@ static class FootnoteTests
         {
             var ambiguousEditor = new Editor(Markdown.ReadFile(ambiguous));
             Eq(Numbers(ambiguousEditor.Doc), "0", "이동할 수 없는 정의의 참조는 원문 노출");
+            Eq(ambiguousEditor.Doc.Blocks.Count(b => b.Note is { IsUnused: false }), 2,
+                "참조가 있는 중복 정의에 미사용 표시 안 함");
             ambiguousEditor.Insert("수정");
             Eq(Markdown.Write(ambiguousEditor.Doc), "수정" + ambiguous, "중첩·중복 정의 위치 유지");
+            ambiguousEditor.Move(ambiguousEditor.Doc.Text.IndexOf('\uFFFC'));
+            ambiguousEditor.Delete(false);
+            Eq(ambiguousEditor.Doc.Blocks.Count(b => b.Note is { IsUnused: true }), 2,
+                "마지막 참조를 지우면 중복 정의도 모두 미사용으로 표시");
         }
         var shared = new Editor(Markdown.ReadFile("글[^a]\n\n[^a]: 첫 [링크][r]\n    둘째\n\n[r]: /a"));
         shared.Select(shared.Doc.Start(1), shared.Doc.Start(1) + 1);
@@ -396,6 +404,22 @@ static class FootnoteTests
         Eq(surface.Editor.Current.Note?.Number, 1, "인용 안에 있던 각주로 이동");
         Click(surface.FootnoteReturnBounds(0).Center);
         Eq(surface.Editor.Caret, 1, "인용에서 꺼낸 각주의 복귀 링크");
+
+        const string unused = "본문에서 인용한 각주입니다.[^a]\n\n[^b]: 나중에 쓸 **설명**입니다.\n\n[^a]: 인용한 설명입니다.";
+        files.NextOpen = new MemoryFile("각주.md", unused);
+        window.Model.LoadFixture();
+        using (var frame = window.Capture())
+        {
+            var block = surface.GetBlockBounds(1);
+            var p = ToWindow(surface, new Point(block.Left + 4, block.Top - 11));
+            float scale = (float)window.Native.RenderScale;
+            Eq(frame.GetPixel((int)(p.X * scale), (int)(p.Y * scale)), Color.Parse("#DEE7E3"), "미사용 각주 레이블 배경");
+        }
+        Eq(Markdown.Write(surface.Editor.Doc), unused, "미사용 각주 표시가 원문에 섞이지 않음");
+        surface.Editor.Move(0);
+        foreach (char c in "[^B]") surface.Editor.Insert(c.ToString());
+        Eq(surface.Editor.Doc.Blocks[1].Note is { Id: "b", Number: 1, IsUnused: false }, true,
+            "미사용 각주를 첫 번째로 인용하면 표시 대신 번호 부여");
 
         files.NextOpen = new MemoryFile("참조.md", "[r] 본문\n\n[r]: https://a.org");
         window.Model.LoadFixture();

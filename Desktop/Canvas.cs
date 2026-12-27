@@ -32,17 +32,35 @@ public sealed partial class EditorSurface
             Line(rect.X + 7, rect.Y + 13, rect.X + 14, rect.Y + 5, Paper, 2);
         }
     }
-    private void Label(string text, float x, float y, float size, Color color, bool bold = false,
-        float rightLimit = float.PositiveInfinity)
-    {
-        var label = Engine.CreateLayout(text, new ParagraphStyle
+    private TextLayout LabelLayout(string text, float size, Color color, bool bold = false) =>
+        Engine.CreateLayout(text, new ParagraphStyle
         {
             TextStyle = new() { FontFamilies = Fonts, FontSize = size, Color = color,
                 FontWeight = bold ? FontWeight.Bold : FontWeight.Normal },
             WhiteSpace = WhiteSpace.Pre
         }, 16384);
+
+    private void Label(string text, float x, float y, float size, Color color, bool bold = false,
+        float rightLimit = float.PositiveInfinity)
+    {
+        var label = LabelLayout(text, size, color, bold);
         x = Math.Min(x, rightLimit - label.Width);
         label.Paint(dc, new Point(MathF.Round(x), MathF.Round(y - label.Height / 2)));
+    }
+
+    private void DrawFootnoteName(Row row, Footnote note)
+    {
+        using var clip = Clip(new(row.X, row.Y - 21, row.Width, 21));
+        float x = row.X, y = row.Y - 11;
+        if (note.IsUnused)
+        {
+            var label = LabelLayout("미사용 각주", 13, LabelInk);
+            var box = new Rect(x, y - 10, MathF.Ceiling(label.Width) + 16, 20);
+            Round(box, 5, LabelFill);
+            label.Paint(dc, new Point(MathF.Round(x + 8), MathF.Round(y - label.Height / 2)));
+            x = box.Right + 6;
+        }
+        Label($"[^{note.Id}]:", x, y, 14, MutedInk);
     }
 
     private readonly struct SavedClip(DrawingContext context) : IDisposable
@@ -124,11 +142,7 @@ public sealed partial class EditorSurface
                             Fill(new(row.X - 36, row.Y - 43, row.Width + 36, 1), HeadingRule);
                             Label("Footnotes", row.X - 36, row.Y - 21, 14, MutedInk, bold: true);
                         }
-                        if (note.Number == 0)
-                        {
-                            using (Clip(new(row.X, row.Y - 21, row.Width, 21)))
-                                Label($"[^{note.Id}]:", row.X, row.Y - 11, 14, MutedInk);
-                        }
+                        if (note.Number == 0) DrawFootnoteName(row, note);
                         else Label($"{note.Number}.", row.X - 18, row.MarkerY, 14, MutedInk, rightLimit: row.X - 6);
                     }
                     if (row.OuterBottom <= viewport.Top || row.OuterTop >= viewport.Bottom) continue;
