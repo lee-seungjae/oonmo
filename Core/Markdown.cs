@@ -531,6 +531,7 @@ public static partial class Markdown
         if (!collect && source.Contains("<details", StringComparison.OrdinalIgnoreCase)) ReadDetails(blocks, images);
         if (!collect && source.Contains("[!", StringComparison.Ordinal))
             ReadAlerts(blocks, newline, document, references);
+        if (!collect && !document && source.Contains('<')) ProtectLiteralDetails(blocks);
         return WithOriginalPrefixes(new(blocks.ToImmutable(), newline, preamble));
     }
 

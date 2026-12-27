@@ -11,16 +11,62 @@ static class Details
     internal const string Example = "<details>\n<summary>자주 묻는 질문</summary>\n\n" + Body + "\n\n</details>";
     private static string Expanded(string raw) => raw.Replace("<details>", "<details open>");
 
-    private static void Check(Document doc, string expected)
+    private static void Check(Document doc, string? expected = null)
     {
         string saved = Markdown.Write(doc);
-        Eq(saved, expected, "접기 제목과 안쪽 블록의 원문");
+        if (expected != null) Eq(saved, expected, "접기 제목과 안쪽 블록의 원문");
         var read = Markdown.Read(saved);
         Eq(read.Text, doc.Text, "접기 영역의 표시 글자");
         static IEnumerable<(Kind, string, bool?)> Shape(Document d) =>
             d.Blocks.Select(b => (b.Kind, Containers.Shape(b), b.Details?.Open));
         Eq(Shape(read).SequenceEqual(Shape(doc)), true, "접기 경계와 기본 펼침 속성");
-        Eq(Markdown.Write(read), expected, "접기 블록의 반복 저장");
+        Eq(Markdown.Write(read), saved, "접기 블록의 반복 저장");
+    }
+
+    private static void PasteIncomplete()
+    {
+        const string opening = "<details>\n<summary>미닫힘</summary>";
+        const string fragment = opening + "\n\n안쪽";
+        var nested = Nested(Expanded(Inner));
+        foreach (var (raw, target, replace) in new[]
+        {
+            (Outer("본문"), "본문", false), (Outer("본문"), "본문", true),
+            (nested, "안 본문", false), (nested, "바깥 본문", false)
+        })
+        foreach (string part in new[]
+        {
+            fragment, opening + "\n안쪽", opening, fragment + "\n\n" + fragment,
+            fragment.Replace("미닫힘", "<b>미닫힘</b>")
+        })
+        {
+            var edit = new Editor(Markdown.ReadFile(raw));
+            int at = edit.Doc.Text.IndexOf(target, StringComparison.Ordinal);
+            edit.Select(at, replace ? at + target.Length : at);
+            edit.Paste(part);
+            Eq(edit.Doc.Text.Contains("<details>"), true, "닫히지 않은 접기는 본문에 글자로 표시");
+            Eq(Markdown.Write(edit.Doc).Contains("\\<details>"), true, "평문인 여는 태그를 저장할 때 보호");
+            Check(edit.Doc);
+            edit.Undo();
+            Eq(Markdown.Write(edit.Doc), raw, "접기 조각을 붙여넣기 전으로 복원");
+        }
+
+        var replaceInner = new Editor(Markdown.ReadFile(nested));
+        replaceInner.Select(replaceInner.Doc.Start(1), replaceInner.Doc.Start(3) - 1);
+        replaceInner.Paste(fragment);
+        Check(replaceInner.Doc, Nested("\\<details>\n\n\\<summary>미닫힘\\</summary>\n\n안쪽"));
+
+        var extra = new Editor(Markdown.ReadFile(Outer("본문")));
+        extra.Move(extra.Doc.Text.Length);
+        extra.Paste(Inner + "\n\n</details>");
+        Check(extra.Doc, Outer("본문\n\n" + Inner + "\n\n\\</details>"));
+        Eq(extra.Doc.Blocks.Count(b => b.Details != null), 2, "완전한 접기는 유지하고 남은 닫는 태그만 보호");
+
+        const string code = "```html\n<details>\n```\n\n`</details>`";
+        var sample = new Editor(Markdown.ReadFile(Outer("본문")));
+        sample.Select(sample.Doc.Start(1), sample.Doc.Text.Length);
+        sample.Paste(code);
+        Check(sample.Doc, Outer(code));
+        Check(Markdown.Read(fragment), fragment);
     }
 
     private static void ReplaceNested()
@@ -119,6 +165,7 @@ static class Details
 
     internal static void Model()
     {
+        PasteIncomplete();
         ReplaceNested();
         foreach (var sample in new[] { Example, Expanded(Example) })
         {

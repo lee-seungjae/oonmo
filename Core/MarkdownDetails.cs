@@ -11,6 +11,8 @@ public static partial class Markdown
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex DetailsTitle = new(@"^ {0,3}<summary>(?<text>[^<\r\n]*)</summary>[ \t]*$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex DetailsTag = new(@"</?(?:details|summary)(?=[ \t/>])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool DetailsEnd(string text) =>
         text.AsSpan().Trim(" \t").Equals("</details>", StringComparison.OrdinalIgnoreCase);
@@ -70,6 +72,23 @@ public static partial class Markdown
             if (!inline) blocks.RemoveAt(heading);
             i = i - (inline ? 1 : 2);
             blocks[i] = blocks[i] with { Eol = b.Eol };
+        }
+    }
+
+    // 외부 조각에서 접기로 묶이지 않은 태그는 붙여넣을 문서의 태그와 짝을 이루면 안 된다.
+    // 해당 문단만 원문 재사용을 끄고 일반 글자와 같은 방식으로 이스케이프한다.
+    private static void ProtectLiteralDetails(ImmutableList<Block>.Builder blocks)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var b = blocks[i];
+            if (b.Leaf != Kind.Body || b.Source == null) continue;
+            foreach (var match in DetailsTag.EnumerateMatches(b.Text))
+            {
+                if (b.Content.Styles[match.Index].Has(Mark.Code)) continue;
+                blocks[i] = b with { Source = null, Lines = [] };
+                break;
+            }
         }
     }
 
