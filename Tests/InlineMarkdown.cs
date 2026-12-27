@@ -47,6 +47,7 @@ internal static class InlineMarkdown
         References();
         KeyboardInput();
         SuperscriptAndSubscript();
+        UnderlineAndHighlight();
         Boundaries();
         PreserveSource();
         MultilineDestination();
@@ -167,6 +168,75 @@ internal static class InlineMarkdown
             Eq(Markdown.ReadFile(text).Text, text, "지원하지 않는 첨자 표기는 원문 유지");
         Eq(Markdown.ReadFile($"`{raw}`").Text, raw, "인라인 코드 안의 첨자 태그 유지");
         Reopen(Type(raw), "직접 입력한 첨자 태그");
+    }
+
+    private static void UnderlineAndHighlight()
+    {
+        const string raw = "<ins>새로 추가한 문장</ins>과 <mark>중요한 내용</mark>입니다.";
+        var opened = new Editor(Markdown.ReadFile(raw));
+        var pasted = Type("");
+        pasted.Paste(raw);
+        foreach (var e in new[] { opened, pasted })
+        {
+            Eq(e.Doc.Text, "새로 추가한 문장과 중요한 내용입니다.", "파일과 마크다운 붙여넣기에서 두 태그 숨김");
+            Eq(e.Current.Content.Runs().Select(r => r.Style.Marks).SequenceEqual([Underline, Plain, Highlight, Plain]),
+                true, "태그 범위에서만 서식 적용");
+            e.Move(e.Doc.Text.Length);
+            e.Insert("끝");
+            Eq(Markdown.Write(e.Doc), raw + "끝", "같은 줄의 바깥 글자를 고쳐도 두 태그 유지");
+            e.Move(1);
+            e.Insert("한");
+            e.Move(e.Doc.Text.IndexOf("중요", StringComparison.Ordinal) + 1);
+            e.Insert("한");
+            Eq(Markdown.Write(e.Doc), raw.Replace("새로", "새한로").Replace("중요", "중한요") + "끝",
+                "범위 안에서 입력한 글자도 밑줄과 하이라이트 유지");
+            Reopen(e, "밑줄과 하이라이트 안팎 편집");
+        }
+
+        var mixed = new Editor(Markdown.ReadFile("<mark>**강조**와 일반 글자</mark>"));
+        Eq(mixed.Doc.Text, "강조와 일반 글자", "하이라이트 안쪽의 마크다운 해석");
+        Eq(mixed.Current.Content.Styles[0].Marks, Highlight | Bold, "하이라이트와 굵게 중첩");
+        mixed.Select(1, 5);
+        mixed.Toggle(Underline);
+        Eq(mixed.Current.Content.Styles[1].Marks, Highlight | Bold | Underline, "겹친 세 가지 서식");
+        Reopen(mixed, "하이라이트 안에서 굵게 경계를 가로지르는 밑줄");
+        var copy = Type("");
+        copy.Paste(mixed.CopySelection());
+        Eq(copy.Current.Content.Styles.SequenceEqual(mixed.Current.Content.Styles.Skip(1).Take(4)), true, "서식 조각 내부 복사");
+        using var data = new MemoryStream();
+        using (var zip = new ZipArchive(data, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, mixed.Doc);
+        using var archive = new ZipArchive(data, ZipArchiveMode.Read);
+        var recovered = RecoveryFormat.Read(archive);
+        Eq(recovered.Blocks[0].Content.Styles.SequenceEqual(mixed.Current.Content.Styles), true, "복구본의 밑줄과 하이라이트");
+
+        foreach (var (tag, mark) in new[] { ("ins", Underline), ("mark", Highlight) })
+        {
+            string text = $"<{tag}>가나</{tag}>";
+            var nested = Markdown.ReadFile($"<{tag}>앞{text}뒤</{tag}>").Blocks.Single();
+            Eq((nested.Text, nested.Content.Styles.All(s => s.Marks == mark)), ("앞가나뒤", true), "중첩한 같은 태그는 한 서식으로 표시");
+            Eq(Markdown.Parse($"<{tag}>앞`</{tag}>`뒤</{tag}>").Text, $"앞</{tag}>뒤", "코드 안의 닫는 태그는 글자로 유지");
+            var e = new Editor(Markdown.ReadFile(text));
+            e.Select(0, 2);
+            e.SetSourceMode(true);
+            Eq(e.SelectedText, "가나", "소스 전환 시 서식 태그는 선택에서 제외");
+            e.Insert("한글", false);
+            e.SetSourceMode(false);
+            Eq(e.Current.Content.Styles.All(s => s.Marks == mark), true, "소스 수정 뒤 서식 복원");
+            e.Select(0, 2);
+            e.Toggle(mark);
+            Eq(Markdown.Write(e.Doc), "한글", "서식 해제 시 태그 제거");
+            e.Undo();
+            Eq(Markdown.Write(e.Doc), $"<{tag}>한글</{tag}>", "서식 해제 취소");
+            var literal = Type(text);
+            Eq(literal.Doc.Text, text, "직접 입력한 태그는 글자로 유지");
+            Reopen(literal, "직접 입력한 태그");
+            Eq(Markdown.ReadFile($"`{text}`").Text, text, "인라인 코드 안의 태그 유지");
+            Eq(Markdown.ReadFile($"```html\n{text}\n```").Text, text, "코드 블록 안의 태그 유지");
+            var spaces = Type("  ");
+            spaces.Select(0, 2);
+            spaces.Toggle(mark);
+            Reopen(spaces, "공백에 적용한 서식");
+        }
     }
 
     private static void References()

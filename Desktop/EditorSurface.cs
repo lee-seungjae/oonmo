@@ -459,7 +459,7 @@ public sealed partial class EditorSurface
             command();
         }
         if (Editor.SourceMode && ctrl && (e.PhysicalKey is PhysicalKey.KeyB or PhysicalKey.KeyI or
-            PhysicalKey.KeyE or PhysicalKey.KeyK || shift && e.PhysicalKey == PhysicalKey.KeyX))
+            PhysicalKey.KeyE or PhysicalKey.KeyK or PhysicalKey.KeyU || shift && e.PhysicalKey is PhysicalKey.KeyX or PhysicalKey.KeyH))
         {
             e.PreventDefault();
             return;
@@ -471,6 +471,8 @@ public sealed partial class EditorSurface
             case PhysicalKey.KeyZ or PhysicalKey.KeyY when ctrl: Command(Model.Redo); return;
             case PhysicalKey.KeyB when ctrl: Command(() => Model.Toggle(Mark.Bold)); return;
             case PhysicalKey.KeyI when ctrl: Command(() => Model.Toggle(Mark.Italic)); return;
+            case PhysicalKey.KeyU when ctrl && !shift: Command(() => Model.Toggle(Mark.Underline)); return;
+            case PhysicalKey.KeyH when ctrl && shift: Command(() => Model.Toggle(Mark.Highlight)); return;
             case PhysicalKey.KeyE when ctrl: Command(() => Model.Toggle(Mark.Code)); return;
             case PhysicalKey.KeyK when ctrl && !shift: Command(Model.EditLink); return;
             case PhysicalKey.KeyX when ctrl && shift: Command(() => Model.Toggle(Mark.Strike)); return;

@@ -5,7 +5,12 @@ using System.Text;
 namespace Oonmo;
 
 public enum Kind { Body, H1, H2, H3, H4, H5, H6, Bullet, Number, Task, Quote, Code, Rule, Cell, Definition, Summary }
-[Flags] public enum Mark { Plain = 0, Bold = 1, Italic = 2, Strike = 4, Code = 8, Superscript = 16, Subscript = 32 }
+[Flags]
+public enum Mark
+{
+    Plain = 0, Bold = 1, Italic = 2, Strike = 4, Code = 8, Superscript = 16, Subscript = 32,
+    Underline = 64, Highlight = 128
+}
 
 // 글자 서식이 같아도 바로 이웃한 두 키는 따로 그린다. 한 키 안의 글자만 같은 인스턴스를 쓴다.
 internal sealed record Keycap;

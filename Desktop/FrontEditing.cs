@@ -104,8 +104,8 @@ internal sealed partial class MainWindow
             }
         }
         else if (e.PhysicalKey is PhysicalKey.Enter or PhysicalKey.NumpadEnter && !shift) FinishProperty();
-        else if (e.HasPrimaryModifier && e.PhysicalKey is PhysicalKey.KeyS or PhysicalKey.Slash or PhysicalKey.KeyW
-            or PhysicalKey.KeyN or PhysicalKey.KeyO or PhysicalKey.KeyF or PhysicalKey.KeyH)
+        else if (IsSearchShortcut(e) || e.HasPrimaryModifier && e.PhysicalKey is PhysicalKey.KeyS or PhysicalKey.Slash
+            or PhysicalKey.KeyW or PhysicalKey.KeyN or PhysicalKey.KeyO)
         {
             if (FinishProperty())
             {

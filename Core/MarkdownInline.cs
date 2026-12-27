@@ -199,7 +199,7 @@ public static partial class Markdown
                 string name = open.Groups["name"].Value;
                 string close = $"</{name}>";
                 int start = i + open.Length;
-                int end = scanner.FindDelimiter(start, close);
+                int end = scanner.FindDelimiter(start, close, open.Value);
                 if (end > start || end == start && name is "strong" or "em" or "del")
                 {
                     var ink = name switch
@@ -207,6 +207,8 @@ public static partial class Markdown
                         "kbd" => parent with { Key = new() },
                         "sup" => parent.Set(Mark.Subscript, false).Set(Mark.Superscript, true),
                         "sub" => parent.Set(Mark.Superscript, false).Set(Mark.Subscript, true),
+                        "ins" => parent.Set(Mark.Underline, true),
+                        "mark" => parent.Set(Mark.Highlight, true),
                         "strong" => parent.Set(Mark.Bold, true),
                         "em" => parent.Set(Mark.Italic, true),
                         _ => parent.Set(Mark.Strike, true)
@@ -460,8 +462,9 @@ public static partial class Markdown
         }
 
         // token이 없으면 보호된 구간 밖의 다음 강조 기호를 찾는다.
-        public int FindDelimiter(int start, string? token)
+        public int FindDelimiter(int start, string? token, string? openingTag = null)
         {
+            int nested = 0;
             for (int j = start; j < text.Length; j++)
             {
                 // 표시 글자나 태그는 줄 끝에서 멈추고 목적지·제목은 통째로 건너뛴다.
@@ -491,11 +494,18 @@ public static partial class Markdown
                     if (text[j] == '<' && !inAlt && MarkTag.Match(text, j) is { Success: true } tag && !tag.Groups["closing"].Success)
                     {
                         string closeTag = $"</{tag.Groups["name"].Value}>";
-                        int close = FindDelimiter(j + tag.Length, closeTag);
+                        int close = FindDelimiter(j + tag.Length, closeTag, tag.Value);
                         if (close >= 0) j = close + closeTag.Length - 1;
                     }
                 }
-                else if (text.AsSpan(j).StartsWith(token, StringComparison.Ordinal)) return j;
+                // 같은 태그가 중첩되면 안쪽 닫는 태그를 먼저 소비한다.
+                else if (openingTag != null && text[j] == '<' && text.AsSpan(j).StartsWith(openingTag, StringComparison.Ordinal))
+                    nested++;
+                else if (text.AsSpan(j).StartsWith(token, StringComparison.Ordinal))
+                {
+                    if (nested == 0) return j;
+                    nested--;
+                }
             }
             return -1;
         }

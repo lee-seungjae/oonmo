@@ -12,13 +12,16 @@ internal sealed partial class MainWindow
         });
     }
 
+    private static bool IsSearchShortcut(KeyEvent e) => e.HasPrimaryModifier &&
+        (e.PhysicalKey == PhysicalKey.KeyF || e.PhysicalKey == PhysicalKey.KeyH && !e.Modifiers.HasFlag(KeyModifiers.Shift));
+
     private void SearchKey(KeyEvent e)
     {
         var s = Model.Search;
         bool query = Field("QueryBox")?.IsFocused == true;
         bool replace = Field("ReplacementBox")?.IsFocused == true;
         if (!Surface.IsFocused && Find("FindBar")?.States.HasFlag(PseudoStates.FocusWithin) != true) return;
-        if (e.HasPrimaryModifier && e.PhysicalKey is PhysicalKey.KeyF or PhysicalKey.KeyH)
+        if (IsSearchShortcut(e))
             ShowSearch(e.PhysicalKey == PhysicalKey.KeyH);
         else if (e.PhysicalKey == PhysicalKey.F3 && e.Modifiers is KeyModifiers.None or KeyModifiers.Shift)
         {

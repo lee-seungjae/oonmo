@@ -265,8 +265,8 @@ public sealed partial class EditorSurface
             FontStyle = ink.Has(Mark.Italic) ? FontStyle.Italic : FontStyle.Normal,
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
             Color = ink.Link != null ? LinkInk : b.Quoted || b.Kind is Kind.H6 or Kind.Definition ? MutedInk : BodyInk,
-            Decoration = ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough :
-                ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None
+            Decoration = (ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
+                (ink.Has(Mark.Underline) || ink.Link != null ? TextDecorationLine.Underline : TextDecorationLine.None)
         };
     }
 
@@ -348,7 +348,9 @@ public sealed partial class EditorSurface
             else
             {
                 if (ink != default) builder.PushStyle(StyleFor(block, ink));
+                int textStart = builder.Length;
                 AddText(start, end, escape);
+                if (ink.Has(Mark.Highlight)) Extras().AddHighlight(textStart, builder.Length);
                 if (ink != default) builder.Pop();
             }
             if (inline && (end == block.Length || !SameBox(block.Content.Styles[end], ink)))

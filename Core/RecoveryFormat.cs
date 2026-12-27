@@ -8,7 +8,8 @@ namespace Oonmo;
 // 복구에는 편집 중인 블록과 서식 구간, 원문 정보를 그대로 사용한다.
 public static class RecoveryFormat
 {
-    private const Mark KnownMarks = Mark.Bold | Mark.Italic | Mark.Strike | Mark.Code | Mark.Superscript | Mark.Subscript;
+    private const Mark KnownMarks = Mark.Bold | Mark.Italic | Mark.Strike | Mark.Code | Mark.Superscript | Mark.Subscript |
+        Mark.Underline | Mark.Highlight;
 
     private static bool ValidFence(Paragraph block, string marker, bool hasOriginal)
     {

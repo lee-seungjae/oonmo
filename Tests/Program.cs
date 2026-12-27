@@ -331,10 +331,12 @@ RunDesktop((lifetime, window) =>
             true, "가운데 글자에만 서식 유지");
     }
 
-    foreach (var (key, modifiers, mark) in new[]
+    foreach (var (key, modifiers, mark, source) in new[]
     {
-        (PhysicalKey.KeyI, ctrl, Mark.Italic),
-        (PhysicalKey.KeyX, ctrl | KeyModifiers.Shift, Mark.Strike)
+        (PhysicalKey.KeyI, ctrl, Mark.Italic, "**bo<em>ld</em>**<em> pl</em>ain"),
+        (PhysicalKey.KeyX, ctrl | KeyModifiers.Shift, Mark.Strike, "**bo~~ld~~**<del> pl</del>ain"),
+        (PhysicalKey.KeyU, ctrl, Mark.Underline, "**bo**<ins>**ld** pl</ins>ain"),
+        (PhysicalKey.KeyH, ctrl | KeyModifiers.Shift, Mark.Highlight, "**bo**<mark>**ld** pl</mark>ain")
     })
     {
         window.Model.Blank();
@@ -346,8 +348,7 @@ RunDesktop((lifetime, window) =>
         files.NextSave = saved;
         Key(PhysicalKey.KeyS, ctrl);
         var markdown = Encoding.UTF8.GetString(saved.ReadAllBytes());
-        Eq(markdown, mark == Mark.Italic ? "**bo<em>ld</em>**<em> pl</em>ain" : "**bo~~ld~~**<del> pl</del>ain",
-            "공백을 포함한 서식 경계 저장");
+        Eq(markdown, source, "공백을 포함한 서식 경계 저장");
         files.NextOpen = saved;
         window.Model.LoadFixture();
         Eq(workspace.Editor.Doc.Text, "bold plain", "다시 열면 서식 기호 없이 표시");

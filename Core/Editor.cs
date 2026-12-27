@@ -1400,7 +1400,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (lineBreak && !after && row.Kind != Kind.Rule && !row.IsMermaid)
         {
             // 줄바꿈 자체에는 서식을 저장하지 않고 다음 입력에만 본문 서식을 이어 준다.
-            var marks = Style.Marks & (Mark.Bold | Mark.Italic | Mark.Strike);
+            var marks = Style.Marks & (Mark.Bold | Mark.Italic | Mark.Strike | Mark.Underline | Mark.Highlight);
             Apply(Replace("\n", lineBreak: true) with { Pending = new(marks, Mark.Plain) });
             return;
         }

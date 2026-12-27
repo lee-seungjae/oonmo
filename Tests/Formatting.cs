@@ -66,7 +66,7 @@ static class Formatting
 
     private static void Breaks()
     {
-        const Mark emphasis = Mark.Bold | Mark.Italic | Mark.Strike;
+        const Mark emphasis = Mark.Bold | Mark.Italic | Mark.Strike | Mark.Underline | Mark.Highlight;
         var full = new Ink(emphasis | Mark.Code, Url);
         foreach (bool shift in new[] { false, true })
         {
@@ -146,6 +146,7 @@ static class Formatting
     public static void Window(MainWindow window, Action<string> open,
         Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
     {
+        UnderlineAndHighlight(window, open, key, ctrl);
         open($"앞[**가나**]({Url})뒤");
         var editor = window.Surface.Editor;
         foreach (var (direction, inside) in new[]
@@ -200,13 +201,26 @@ static class Formatting
         Eq(editor.SelectedText, "aaa, bbb", "코드와 쉼표 선택에 화면 여백을 넣지 않음");
 
         // 글자 배치와 별개로 그리는 배경이 실제로 해당 줄을 덮는지 검사한다.
-        bool HasCodeBackground(Bitmap frame, Rect bounds)
+        bool HasBackground(Bitmap frame, Rect bounds, Color color)
         {
             var start = ToWindow(surface, new Point(bounds.Left, bounds.Center.Y));
             double scale = window.Native.RenderScale;
             for (int x = (int)Math.Ceiling(start.X * scale); x < (start.X + bounds.Width) * scale; x++)
-                if (frame.GetPixel(x, (int)(start.Y * scale)) == Color.FromRgb(0xF0, 0xF1, 0xF2)) return true;
+                if (frame.GetPixel(x, (int)(start.Y * scale)) == color) return true;
             return false;
+        }
+        bool HasCodeBackground(Bitmap frame, Rect bounds) => HasBackground(frame, bounds, Color.FromRgb(0xF0, 0xF1, 0xF2));
+
+        open("앞<mark>" + new string('가', 180) + "</mark>뒤");
+        key(PhysicalKey.End, KeyModifiers.None);
+        int secondLine = surface.Editor.Caret;
+        using (var frame = window.Capture())
+        {
+            var yellow = Color.FromRgb(0xFF, 0xF8, 0xC5);
+            Eq(HasBackground(frame, surface.GetTextBounds(0, 1), yellow), false, "앞 글자에 하이라이트 없음");
+            Eq(HasBackground(frame, surface.GetTextBounds(1, 5), yellow), true, "첫 줄 하이라이트");
+            Eq(HasBackground(frame, surface.GetTextBounds(secondLine, 5), yellow), true, "자동 줄바꿈된 둘째 줄 하이라이트");
+            Eq(HasBackground(frame, surface.GetTextBounds(181, 1), yellow), false, "뒤 글자에 하이라이트 없음");
         }
 
         open("첫 줄  \n파일명에 `.assets`를 붙인다.  \n다음 줄");
@@ -270,5 +284,44 @@ static class Formatting
             Eq(upper < normal && normal < lower, true, $"위첨자 {upper}, 본문 {normal}, 아래첨자 {lower}의 위치");
             Eq(Width(4) < Width(2) && Width(6) < Width(2), true, "첨자는 본문보다 작은 글자 사용");
         }
+    }
+
+    private static void UnderlineAndHighlight(MainWindow window, Action<string> open,
+        Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
+    {
+        open("앞가 나뒤");
+        var surface = window.Surface;
+        var editor = surface.Editor;
+        editor.Select(1, 4);
+        window.Click("UnderlineButton");
+        window.Click("HighlightButton");
+        Eq((editor.SelectedText, editor.Style.Marks), ("가 나", Mark.Underline | Mark.Highlight), "도구 모음에서 선택을 유지하며 두 서식 적용");
+        Eq(window.Get("UnderlineButton").HasClass("linked") && window.Get("HighlightButton").HasClass("linked"),
+            true, "밑줄과 하이라이트 활성 표시");
+        var space = surface.GetTextBounds(2, 1);
+        var p = ToWindow(surface, space.Center);
+        float scale = (float)window.Native.RenderScale;
+        Color Sample(Bitmap frame, float dy = 0) => frame.GetPixel((int)(p.X * scale), (int)((p.Y + dy) * scale));
+        using (var frame = window.Capture())
+            Eq(Sample(frame), Color.FromRgb(0xBC, 0xE6, 0xDA), "하이라이트 위에 선택 표시");
+        key(PhysicalKey.KeyH, ctrl | KeyModifiers.Shift);
+        Eq((window.Model.Search.IsOpen, editor.Style.Marks), (false, Mark.Underline), "Ctrl+Shift+H로 하이라이트만 해제");
+        key(PhysicalKey.KeyU, ctrl);
+        Eq(editor.Style.Marks, Mark.Plain, "Ctrl+U로 밑줄 해제");
+        key(PhysicalKey.KeyZ, ctrl);
+        key(PhysicalKey.KeyZ, ctrl);
+        key(PhysicalKey.KeyX, ctrl | KeyModifiers.Shift);
+        editor.Move(0);
+        Eq(surface.GetTextBounds(2, 1), space, "밑줄과 하이라이트가 글자 배치에 영향을 주지 않음");
+        using (var frame = window.Capture())
+        {
+            // 글자 획이 없는 공백에서 취소선과 밑줄을 따로 확인한다.
+            bool Line(int top, int count) => Enumerable.Range(top, count).Any(y => Sample(frame, y).R < 0.75f);
+            Eq((Line(-4, 9), Line(5, 7)), (true, true), "취소선과 밑줄 동시 표시");
+            Eq(Sample(frame, -6), Color.FromRgb(0xFF, 0xF8, 0xC5), "실행 취소로 하이라이트 복원");
+        }
+        key(PhysicalKey.KeyH, ctrl);
+        Eq(window.Model.Search.ShowReplace, true, "Ctrl+H는 계속 바꾸기 열기");
+        key(PhysicalKey.Escape, KeyModifiers.None);
     }
 }

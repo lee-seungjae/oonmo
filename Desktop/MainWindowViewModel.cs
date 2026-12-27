@@ -121,7 +121,9 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool Linked => (Editor.HasSelection ? Editor.CurrentLink : Editor.Style.Link) != null;
     public bool Bold => Editor.Style.Has(Mark.Bold);
     public bool Italic => Editor.Style.Has(Mark.Italic);
+    public bool Underline => Editor.Style.Has(Mark.Underline);
     public bool Strike => Editor.Style.Has(Mark.Strike);
+    public bool Highlight => Editor.Style.Has(Mark.Highlight);
     public bool InlineCode => Editor.Style.Has(Mark.Code);
     public bool InTable => Editor.Current.Cell != null;
     public bool InSummary => Editor.Current.Kind == Kind.Summary;

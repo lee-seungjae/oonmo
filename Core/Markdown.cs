@@ -26,7 +26,7 @@ public static partial class Markdown
     private const string BreakStart = @"\G<br[ \t]*/?";
     private static readonly Regex BreakTag = new(BreakStart + ">", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex BreakAfterUrl = new(BreakStart + @"\\?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex MarkTag = new(@"\G<(?<closing>/)?(?<name>strong|em|del|kbd|sup|sub)>");
+    private static readonly Regex MarkTag = new(@"\G<(?<closing>/)?(?<name>strong|em|del|kbd|sup|sub|ins|mark)>");
     // 글자로 입력한 태그와 문자 참조는 GitHub가 HTML로 소비하지 않도록 시작 문자만 보호한다.
     // 비교식과 URL의 쿼리 문자열은 그대로 둔다. 편집기가 만드는 태그·엔티티는 이 경로를 지나지 않는다.
     private const string CharacterReference = @"&(?:[A-Za-z][A-Za-z0-9]{1,31}|#[0-9]{1,7}|#[xX][A-Fa-f0-9]{1,6});";
@@ -981,7 +981,7 @@ public static partial class Markdown
                 !block.Path[^1].IsStart || i + 1 < doc.Blocks.Count && doc.Blocks[i + 1].Path.Shared() >= block.Path.Length) &&
                 string.IsNullOrEmpty(block.Source) && block.Text.AsSpan().Trim(' ').IsEmpty &&
                 block.Content.Styles.All(s => s.Link == null && !s.IsKeycap &&
-                    !s.Has(Mark.Code | Mark.Strike | Mark.Superscript | Mark.Subscript)))
+                    (s.Marks & ~(Mark.Bold | Mark.Italic)) == Mark.Plain))
                 value = i + 1 < doc.Blocks.Count || !block.Path.IsEmpty ? SpaceEntity : "";
             else value = Serialize(block, doc.NewLine);
             // 빈 체크박스 바로 아래의 ---는 GFM에서 제목 밑줄이 된다.
@@ -1244,7 +1244,7 @@ public static partial class Markdown
             // 강조가 강제 개행을 감싸면 기호도 두 줄을 함께 감싸도록 쓴다.
             while (CanBreak(end) && value.Styles[end].Marks != Mark.Plain &&
                 value.Styles[end].Link == null && !value.Styles[end].IsKeycap &&
-                !value.Styles[end].Has(Mark.Code | Mark.Superscript | Mark.Subscript))
+                !value.Styles[end].Has(Mark.Code | Mark.Superscript | Mark.Subscript | Mark.Underline | Mark.Highlight))
                 end = value.Text.IndexOf('\n', end + 1);
             if (end < 0) end = value.Length;
             string part = Inline(value.Slice(start, end - start), kind);
@@ -1439,6 +1439,8 @@ public static partial class Markdown
             {
                 if (flags.HasFlag(Mark.Superscript)) marks.Add(("<sup>", "</sup>"));
                 if (flags.HasFlag(Mark.Subscript)) marks.Add(("<sub>", "</sub>"));
+                if (flags.HasFlag(Mark.Underline)) marks.Add(("<ins>", "</ins>"));
+                if (flags.HasFlag(Mark.Highlight)) marks.Add(("<mark>", "</mark>"));
                 if (flags.HasFlag(Mark.Bold)) marks.Add(("**", "**"));
                 if (flags.HasFlag(Mark.Italic)) marks.Add(("_", "_"));
                 if (flags.HasFlag(Mark.Strike)) marks.Add(("~~", "~~"));

@@ -22,6 +22,8 @@ public sealed partial class EditorSurface
         public const float CodeScale = 0.85f;
         public static readonly string[] CodeFonts = ["SF Mono", "Menlo", "Consolas", "Liberation Mono", "DejaVu Sans Mono", .. Fonts];
         public static readonly Color Background = C("F0F1F2");
+        private static readonly Color HighlightColor = C("FFF8C5");
+        private readonly List<(int Start, int End)> highlights = [];
         private readonly List<int> edges = [], inserted = [];
         private readonly List<(int Position, bool Keycap)> spaces = [];
         private readonly List<bool> trailing = [];
@@ -65,6 +67,14 @@ public sealed partial class EditorSurface
             return edges[i] - (character && trailing[i] ? 1 : 0);
         }
 
+        public void AddHighlight(int start, int end)
+        {
+            // 굵기나 링크가 바뀌어도 이어진 하이라이트는 한 범위로 그린다.
+            if (highlights.Count > 0 && highlights[^1].End == start)
+                highlights[^1] = (highlights[^1].Start, end);
+            else highlights.Add((start, end));
+        }
+
         public void DrawBackgrounds(DrawingContext context, TextLayout layout, Point origin)
         {
             for (int i = 0; i < spaces.Count; i += 2)
@@ -99,6 +109,9 @@ public sealed partial class EditorSurface
                     }
                 }
             }
+            foreach (var (start, end) in highlights)
+                foreach (var box in Rects(layout, start, end))
+                    context.FillRect(box.Offset(origin.X, origin.Y), HighlightColor);
         }
     }
 }
