@@ -218,11 +218,13 @@ internal static class Diagrams
         editor.Move(0);
         Click();
         Eq(editor.SelectedText, Source, "click selects diagram");
+        Eq(window.Get("StatusLabel").TextContent, "", "Mermaid에 코드 블록 안내 없음");
         Click();
         Pump();
         var modal = lifetime.Windows.Select(w => w.Content).OfType<DiagramDialog>().Single();
         Eq(modal.Input("SourceBox").Value?.ReplaceLineEndings("\n"), Source, "source only");
         Eq(modal.Input("SourceBox").IsFocused, true, "focus source");
+        Eq(window.Get("StatusLabel").TextContent, "", "Mermaid 편집 중 본문 단축키 안내 없음");
         Save(modal, "dialog");
         var changed = Source.Replace("발행", "게시");
         var ctrl = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;

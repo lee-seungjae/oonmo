@@ -495,8 +495,10 @@ internal static class FormulaTests
         Eq(editor.SelectedLabel?.Formula, @"\sqrt{x}", "수식 오류 복구");
         int start = editor.Doc.Start(2);
         editor.Select(start, start + editor.Doc.Blocks[2].Length);
+        Eq(window.Get("StatusLabel").TextContent, "", "독립 수식에 코드 블록 안내 없음");
         window.KeyDown(PhysicalKey.Enter);
         dialog = Modal();
+        Eq(window.Get("StatusLabel").TextContent, "", "수식 편집 중 본문 단축키 안내 없음");
         Eq(dialog.Input("SourceBox").Value, @"\frac{a}{b} + c^2", "독립 수식 편집");
         dialog.Click("Cancel");
         WaitForUi(() => !window.Model.Busy);

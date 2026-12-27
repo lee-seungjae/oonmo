@@ -271,13 +271,15 @@ internal static class WindowManagement
         model.Dialogs = new TestDialogs();
         int launched = 0;
         model.LaunchUri = _ => { launched++; return Task.FromResult(true); };
-        void Follow(string label)
+        void Follow(string label, bool keepError = false)
         {
             int at = model.Editor.Doc.Text.IndexOf(label, StringComparison.Ordinal);
             var point = ToWindow(source.Surface, source.Surface.GetTextBounds(at, 1).Center);
             source.Window.Activate();
+            string previous = model.Message;
             source.MouseMove(point, ctrl);
-            Eq(model.Message.Contains("+클릭"), true, "상대 경로 링크에 열기 안내");
+            if (keepError) Eq(model.Message, previous, "다른 링크를 가리켜도 직전 오류 유지");
+            else Eq(model.Message.Contains("+클릭"), true, "상대 경로 링크에 열기 안내");
             source.MouseDown(point, ctrl);
             source.MouseUp(point, ctrl);
             WaitForUi(() => !model.Busy);
@@ -286,7 +288,7 @@ internal static class WindowManagement
         model.Editor.Paste("[안내](./안내.md) [설치](설치%20%231.md#설치-방법)");
         Follow("안내");
         Eq((model.Message.Contains("저장"), model.Dirty), (true, true), "기준 폴더가 없으면 저장 안내와 원고 유지");
-        Follow("설치");
+        Follow("설치", keepError: true);
         Eq(model.Message.Contains("저장"), true, "다른 문서의 제목도 현재 문서의 기준 폴더가 필요함");
         model.OpenFile(DocumentFile.Local(index));
         WaitForUi(() => !model.Busy);
@@ -294,7 +296,7 @@ internal static class WindowManagement
         var before = model.Editor.Doc;
         Follow("없음");
         Eq(model.Message.Contains("찾을 수 없"), true, "연결한 파일이 없으면 원래 창에 안내");
-        Follow("안내");
+        Follow("안내", keepError: true);
         WaitForUi(() => manager.Find(path)?.Model.Busy == false);
         var target = manager.Find(path)!;
         target.Model.Dialogs = new TestDialogs();
@@ -322,7 +324,7 @@ internal static class WindowManagement
 
         Follow("오류");
         Eq(model.Message.Contains("파일을 찾을 수 없"), true, "다른 문서의 제목으로 이동할 때 파일이 없으면 원래 창에서 안내");
-        Follow("설치");
+        Follow("설치", keepError: true);
         WaitForUi(() => manager.Find(guide)?.Model.Busy == false);
         var view = manager.Find(guide)!;
         view.Model.Dialogs = new TestDialogs();

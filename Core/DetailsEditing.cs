@@ -4,6 +4,8 @@ public sealed partial class Editor
 {
     public bool CanWrapInDetails => !SourceMode && Current is { Leaf: Kind.Body, Kind: not Kind.Task };
     public bool CanInsertDetails => CanWrapInDetails && !HasSelection && Caret == Doc.Start(Row);
+    public bool CanExitDetails => !SourceMode && !HasSelection &&
+        Current is { Kind: Kind.Summary or Kind.Body, Path: [.., { Kind: ContainerKind.Details }] };
 
     public void InsertDetails()
     {
@@ -45,10 +47,8 @@ public sealed partial class Editor
 
     private bool EnterDetails(bool after, bool lineBreak)
     {
-        if (HasSelection) return false;
+        if (!CanExitDetails) return false;
         var b = Current;
-        if (b.Kind is not (Kind.Summary or Kind.Body) ||
-            b.Path is not [.., { Kind: ContainerKind.Details }]) return false;
         int level = b.Path.Length - 1, row = Row;
         bool last = row + 1 == Doc.Blocks.Count || Doc.Blocks[row + 1].Path.Shared() <= level;
         if (after)

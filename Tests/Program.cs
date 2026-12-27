@@ -660,6 +660,7 @@ RunDesktop((lifetime, window) =>
     CodeHighlighting.Window(window, Open);
     CodeLanguages.Window(window, Open);
     CodeCopy.Window(window, Open);
+    Notifications.StatusBar(window, Open, Key, ctrl);
     TablePaste.Window(lifetime, window, Open);
     GitHubLayout.Document(window, Open);
     GitHubLayout.Bullets(window, Open, Key);

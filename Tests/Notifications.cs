@@ -42,6 +42,71 @@ static class Notifications
         Eq(changes[^1], ("", Kind.H1, 0, 0, true, false, false), "cancel leaves the selection deleted");
     }
 
+    internal static void StatusBar(MainWindow window, Action<string> open,
+        Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
+    {
+        var model = window.Model;
+        string Status() => window.Get("StatusLabel").TextContent;
+        string modifier = OperatingSystem.IsMacOS() ? "⌘" : "Ctrl";
+        string enter = $"{modifier}+Enter";
+        string code = $"{enter}로 코드 블록 아래에 새 문단 만들기";
+        string table = $"{enter}로 표 아래에서 이어 쓰기";
+        string details = $"{enter}로 접기 영역 아래에 새 문단 만들기";
+        void Continue(string expected)
+        {
+            Eq(Status(), expected, "현재 블록을 벗어나는 단축키 안내");
+            key(PhysicalKey.Enter, ctrl);
+            window.TextInput("이어서");
+            var block = model.Editor.Current;
+            Eq((block.Kind, block.Path.IsEmpty, block.Text, Status()), (Kind.Body, true, "이어서", ""),
+                "안내한 위치에 일반 본문을 입력하면 단축키 안내 해제");
+        }
+
+        model.Blank();
+        Eq(Status(), "", "새 문서의 상태 표시줄 왼쪽은 비움");
+        window.TextInput("편집");
+        Eq(Status(), "", "편집해도 변경 상태 문구 없음");
+        const string source = "[문서](https://example.org)\n\n```cs\nint n = 1;\n```";
+        open(source);
+        Eq(Status(), "", "저장된 문서의 일반 문단에 안내 없음");
+        model.Editor.Move(model.Editor.Doc.Text.Length);
+        Eq(Status(), code, "문서 끝의 코드 블록으로 이동");
+        model.SetSourceMode(true);
+        Eq((Status(), model.Editor.Doc.Text), ("", source), "소스 모드와 원문에 안내 없음");
+        model.SetSourceMode(false);
+        Eq(Status(), code, "본문 모드로 돌아오면 코드 블록 안내 복원");
+        var link = ToWindow(window.Surface, window.Surface.GetTextBounds(0, 1).Center);
+        window.MouseMove(link);
+        Eq(Status(), $"{modifier}+클릭으로 열기   https://example.org", "단축키보다 링크 주소 우선");
+        window.MouseMove(window.Surface.Bounds.Center);
+        Eq(Status(), code, "링크를 벗어나면 단축키 안내 복원");
+        model.Save();
+        WaitForUi(() => !model.Busy);
+        window.MouseMove(link);
+        Eq(Status(), "저장 완료", "링크 주소보다 저장 결과 우선");
+        window.MouseMove(window.Surface.Bounds.Center);
+        model.OpenLink("#없는-제목");
+        window.MouseMove(link);
+        Eq(Status().Contains("제목을 찾을 수 없"), true, "링크 주소보다 오류 우선");
+        window.MouseMove(window.Surface.Bounds.Center);
+        key(PhysicalKey.ArrowLeft, KeyModifiers.None);
+        Continue(code);
+
+        open("| 열 |\n| --- |\n| 값 |");
+        Continue(table);
+        open("<details>\n<summary>제목</summary>\n\n내용\n\n</details>");
+        Eq(Status(), details, "접기 제목에서 영역 밖으로 나가는 안내");
+        model.Editor.Select(0, 1);
+        Eq(Status(), "", "선택 중에는 접기 영역을 나갈 수 없음");
+        model.Editor.Move(model.Editor.Doc.Text.Length);
+        Continue(details);
+        open("<details>\n<summary>제목</summary>\n\n```\nx\n```\n\n</details>");
+        model.Editor.Move(model.Editor.Doc.Text.Length);
+        Eq(Status(), code, "접기 안에서는 코드 블록을 먼저 나감");
+        key(PhysicalKey.Enter, ctrl);
+        Eq(Status(), details, "코드 블록을 나와도 접기 영역 안에 있으면 안내 전환");
+    }
+
     // 입력 처리기와 뷰 모델 명령을 거치지 않고 편집기를 직접 변경한다.
     // 모델의 변경만으로 바인딩과 본문 레이아웃이 모두 갱신되어야 한다.
     public static void Window(MainWindow window, ITextInputClient ime)
