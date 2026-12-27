@@ -5,6 +5,9 @@ using static Checks;
 static class Details
 {
     private const string Body = "**설정은 어디에 저장되나요?**\n\n- 문서별 설정\n- 공통 설정";
+    private const string Inner = "<details>\n<summary>안쪽</summary>\n\n안 본문\n\n</details>";
+    private static string Outer(string content) => $"<details>\n<summary>바깥</summary>\n\n{content}\n\n</details>";
+    private static string Nested(string inner) => Outer(inner + "\n\n바깥 본문");
     internal const string Example = "<details>\n<summary>자주 묻는 질문</summary>\n\n" + Body + "\n\n</details>";
     private static string Expanded(string raw) => raw.Replace("<details>", "<details open>");
 
@@ -20,8 +23,103 @@ static class Details
         Eq(Markdown.Write(read), expected, "접기 블록의 반복 저장");
     }
 
+    private static void ReplaceNested()
+    {
+        const string table = "| 열 |\n| --- |\n| 값 |";
+        static string Quote(string text) => "> " + text.Replace("\n", "\n> ");
+        static Editor SelectInner(string raw, int extra = 0)
+        {
+            var e = new Editor(Markdown.ReadFile(raw));
+            int start = e.Doc.Text.IndexOf("안쪽", StringComparison.Ordinal);
+            int end = e.Doc.Text.IndexOf("안 본문", StringComparison.Ordinal) + "안 본문".Length;
+            e.Select(start, end + extra);
+            return e;
+        }
+
+        foreach (var wrap in new Func<string, string>[]
+        {
+            Nested, inner => Outer(Expanded(Nested(inner))), inner => Quote(Nested(inner)),
+            inner => "- " + Nested(inner).Replace("\n", "\n  "),
+            inner => Outer(Quote("앞 문단\n\n" + inner + "\n\n바깥 본문")),
+            inner => Outer("앞 문단\n\n" + inner + "\n\n" + Example)
+        })
+        {
+            var edit = SelectInner(wrap(Inner));
+            var before = (edit.Doc, edit.Anchor, edit.Caret);
+            edit.Delete(false);
+            Check(edit.Doc, wrap("&nbsp;"));
+            edit.Undo();
+            Eq((edit.Doc, edit.Anchor, edit.Caret), before, "접기 전체 삭제를 한 번에 취소하고 선택 복원");
+            edit.Paste("**교체**");
+            Check(edit.Doc, wrap("**교체**"));
+            Eq(edit.Current.Content.Styles[0].Marks, Mark.Bold, "접기 대신 붙여넣은 본문 서식 유지");
+        }
+
+        foreach (string next in new[] { "## 제목", "- 항목", "> 인용", "```cs\n코드\n```", "---", "[id]: a.md", table })
+        {
+            var edit = SelectInner(Outer(Inner + "\n\n" + next));
+            edit.Insert("교체");
+            Check(edit.Doc, Outer("교체\n\n" + next));
+        }
+        // 표의 첫 셀까지만 선택하면 표 직전으로 범위가 조정된다.
+        foreach (int extra in new[] { 0, 1, 2 })
+        {
+            var edit = SelectInner(Outer(Inner + "\n\n" + table), extra);
+            edit.Delete(false);
+            Check(edit.Doc, Outer("&nbsp;\n\n" + table));
+        }
+
+        foreach (string body in new[] { table, "```mermaid\nflowchart TB\n```", "안 본문\n\n- 끝" })
+        {
+            var edit = new Editor(Markdown.ReadFile(Nested(Inner.Replace("안 본문", body))));
+            edit.Select(edit.Doc.Start(1), edit.Doc.Start(edit.Doc.Blocks.Count - 1) - 1);
+            edit.Paste("교체");
+            Check(edit.Doc, Nested("교체"));
+        }
+
+        var ime = SelectInner(Nested(Inner));
+        ime.Select(ime.End, ime.Start);
+        ime.Compose("ㅎ", 1, 1);
+        ime.Insert("한");
+        Check(ime.Doc, Nested("한"));
+        ime.Undo();
+        Eq(ime.SelectedText, "안쪽\n안 본문", "한글 조합 교체 취소로 원래 범위 복원");
+        ime.Paste("- 하나\n- 둘");
+        Check(ime.Doc, Nested("- 하나\n- 둘"));
+        var throughGap = SelectInner(Nested(Inner), 1);
+        throughGap.Delete(false);
+        Check(throughGap.Doc, Outer("바깥 본문"));
+    }
+
+    internal static void Window(MainWindow window, Action<string> open,
+        Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
+    {
+        open(Nested(Inner));
+        var surface = window.Surface;
+        var edit = surface.Editor;
+        void Click(int offset, KeyModifiers modifiers)
+        {
+            var point = ToWindow(surface, surface.GetTextBounds(offset).Center);
+            window.MouseMove(point, modifiers);
+            window.MouseDown(point, modifiers);
+            window.MouseUp(point, modifiers);
+        }
+        Click(edit.Doc.Start(1), KeyModifiers.None);
+        Click(edit.Doc.Start(2) + edit.Doc.Blocks[2].Length, KeyModifiers.Shift);
+        Eq(edit.SelectedText, "안쪽\n안 본문", "Shift+클릭으로 안쪽 접기만 선택");
+        key(PhysicalKey.Delete, KeyModifiers.None);
+        Check(edit.Doc, Nested("&nbsp;"));
+        key(PhysicalKey.KeyZ, ctrl);
+        Eq(edit.SelectedText, "안쪽\n안 본문", "삭제 취소로 정확한 선택 복원");
+        key(PhysicalKey.KeyX, ctrl);
+        Check(edit.Doc, Nested("&nbsp;"));
+        key(PhysicalKey.KeyV, ctrl);
+        Check(edit.Doc, Nested(Inner));
+    }
+
     internal static void Model()
     {
+        ReplaceNested();
         foreach (var sample in new[] { Example, Expanded(Example) })
         {
             var e = new Editor(Markdown.ReadFile(sample));

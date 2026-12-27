@@ -631,6 +631,7 @@ RunDesktop((lifetime, window) =>
     files.Discard = true;
 
     PageNavigation.Window(window, Open, Key, ctrl);
+    Details.Window(window, Open, Key, ctrl);
     Links.Window(window, Open, Key, ctrl);
     Search.Window(window, Open, Key, ctrl);
     WordEditing.Window(window, Open, Key, ctrl);

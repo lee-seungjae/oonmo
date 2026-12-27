@@ -421,22 +421,29 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (j, b) = doc.Locate(to);
         var first = doc.Blocks[i];
         var last = doc.Blocks[j];
+        var range = TrimDiagramEdges(i, a, j, b);
+        if (SelectsWholeDetails(i, a, j, b))
+        {
+            // 제목에서 접기 한 단계만 벗긴다. 양 끝에 남은 글자가 없으므로
+            // 아래 문단 병합에서 삭제와 교체 모두 원래 부모 경로를 이어받는다.
+            first = first.As(Kind.Body);
+            range = (i, a, j, b);
+        }
         // 도표 가장자리에서 선택한 경우 실제로 교체할 첫 블록이나 마지막 블록이 표일 수 있다.
         // 이때 일반 문단처럼 양 끝을 합치면 셀 일부만 남고 도표 원문도 바뀔 수 있다.
-        var range = TrimDiagramEdges(i, a, j, b);
-        if (doc.Blocks[range.First].Cell != null || doc.Blocks[range.Last].Cell != null)
+        else if (doc.Blocks[range.First].Cell != null || doc.Blocks[range.Last].Cell != null)
             return ReplaceCells(range.First, range.From, range.Last, range.To,
                 Rich.Plain(text, lineBreak ? default : Style));
         // 길이가 0인 구분선도 같은 항목의 다른 블록과 함께 잘라내면 선택에 포함된다.
         // 양 끝의 빈 조각으로 남기면 제자리에 붙여넣을 때 구분선이 중복된다.
-        if (HasSelection && text.Length == 0 && i < j && a == 0 && b == last.Length &&
+        else if (HasSelection && text.Length == 0 && i < j && a == 0 && b == last.Length &&
             (first.Kind == Kind.Rule || last.Kind == Kind.Rule && !doc.Blocks[j - 1].IsList) &&
             first.Path is [.., { Kind: ContainerKind.Item, IsStart: false }] && j < doc.SubtreeEnd(i))
         {
             var blank = new Block(Kind.Body, Rich.Plain(""), last.Eol) { Path = first.Path };
             return new(doc.Change(i, j - i + 1, blank), from, from);
         }
-        if (i < j && !first.IsMermaid && !last.IsMermaid &&
+        else if (i < j && !first.IsMermaid && !last.IsMermaid &&
             (first.Kind is Kind.Code or Kind.Definition or Kind.Summary ||
                 last.Kind is Kind.Code or Kind.Definition or Kind.Summary))
         {
@@ -736,6 +743,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         var (j, b) = Doc.Locate(End);
         var first = Doc.Blocks[i];
         var last = Doc.Blocks[j];
+        if (SelectsWholeDetails(i, a, j, b)) first = first.As(Kind.Body);
         // 선택 범위에 양 끝의 표가 통째로 들어가면 일반 블록처럼 교체한다.
         if (i < j && (first.Cell == null || a == 0 && first.Cell.First) &&
             (last.Cell == null || b == last.Length && TableRange.At(Doc, j).End == j + 1))

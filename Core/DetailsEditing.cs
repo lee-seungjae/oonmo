@@ -27,6 +27,11 @@ public sealed partial class Editor
         Apply(Snapshot with { Doc = Doc.Change(index, 1, b with { Path = b.Path.SetItem(b.Path.Length - 1, step) }) });
     }
 
+    // 제목만 편집하거나 빈 제목 뒤의 줄바꿈부터 선택한 경우는 기존 제목을 남긴다.
+    private bool SelectsWholeDetails(int first, int from, int last, int to) =>
+        first < last && from == 0 && Doc.Blocks[first] is { Leaf: Kind.Summary, Length: > 0 } title &&
+        to == Doc.Blocks[last].Length && Doc.ContainerEnd(first, title.Path.Length - 1) == last + 1;
+
     private void UnwrapDetails()
     {
         int first = Row, level = Current.Path.Length - 1;
