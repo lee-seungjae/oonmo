@@ -333,7 +333,8 @@ public sealed partial class EditorSurface
             if (figures[block].Error != null)
                 builder.AddText(block.Length > 50000 ? block.Text[..1000] + "…" : block.Text);
         }
-        else if (block.Kind is Kind.Code or Kind.Definition or Kind.Summary) builder.AddText(block.Text);
+        else if (block.Kind == Kind.Code) CodeHighlight.Add(builder, block, style);
+        else if (block.Kind is Kind.Definition or Kind.Summary) builder.AddText(block.Text);
         else foreach (var (start, end, ink, escape) in DisplayRuns())
         {
             bool inline = ink.IsKeycap || ink.Has(Mark.Code);

@@ -18,6 +18,7 @@ if (args is ["--roundtrip", .. var options])
 
 FrontmatterTests.Model();
 SourceEditing.Model();
+CodeHighlighting.Model();
 Diagrams.Model();
 FileSafety.Model();
 Images.Model();
@@ -636,6 +637,7 @@ RunDesktop((lifetime, window) =>
     Formatting.Window(window, Open, Key, ctrl);
     SourceEditing.Window(window, files, Key, ctrl);
     TypingHistory.Window(window, Open, Key, ctrl);
+    CodeHighlighting.Window(window, Open);
     CodeCopy.Window(window, Open);
     GitHubLayout.Document(window, Open);
     GitHubLayout.Bullets(window, Open, Key);

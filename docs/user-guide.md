@@ -152,6 +152,32 @@ Esc를 누르거나 검색 결과가 없으면 입력한 글자는 그대로 남
 
 코드 블록 옆의 빈 본문은 지울 수 있습니다. 코드와 본문 사이의 경계만 지워서 두 블록을 합칠 수는 없습니다. 코드 안에서는 평소처럼 줄바꿈을 지울 수 있고, 빈 코드 블록에서 Backspace를 누르면 본문으로 돌아갑니다.
 
+### 코드 블록의 구문 강조와 복사
+
+본문 모드에서는 여는 펜스 뒤의 첫 단어를 언어 이름으로 읽습니다. 예를 들어 `~~~python`이나 `~~~py`로 시작하면 Python의 키워드, 문자열, 주석 등을 색으로 구분합니다. 백틱 펜스에서도 똑같이 동작합니다. 언어 이름의 대소문자는 구분하지 않고 뒤에 적은 추가 정보는 유지합니다.
+
+코드를 편집하면 색상도 바뀝니다. 언어 이름이 없거나 모르는 이름이면 평문으로 표시하며 그대로 편집할 수 있습니다. `mermaid` 블록은 [다이어그램](#mermaid-다이어그램)으로 표시합니다. 강조 색상은 저장하거나 복사하는 코드에 포함되지 않습니다.
+
+| 언어 및 형식 | 펜스에 쓸 수 있는 이름과 별칭 |
+| --- | --- |
+| Python | `python`, `py` |
+| JavaScript, TypeScript | `javascript`, `js` / `typescript`, `ts` |
+| C, C++ | `c`, `cpp`, `c++` |
+| C#, F# | `c#`, `cs`, `csharp`, `cake` / `f#`, `fs`, `fsharp` |
+| Java, SQL | `java` / `sql` |
+| YAML, JSON | `yaml`, `yml` / `json` |
+| Bash | `bash`, `sh`, `shell` |
+| PowerShell | `powershell`, `ps1`, `pwsh`, `posh` |
+| HTML, CSS, XML | `html`, `htm` / `css` / `xml`, `xaml`, `axml` |
+| Markdown | `markdown`, `md` |
+| PHP | `php`, `php3`, `php4`, `php5` |
+| Visual Basic | `vb.net`, `vb`, `vbnet`, `visualbasic` |
+| ASP.NET | `asax`, `ashx`, `aspx`, `aspx(c#)`, `aspx-cs`, `aspx(cs)`, `aspx(vb.net)`, `aspx-vb` |
+| Fortran, Haskell | `fortran` / `haskell`, `hs` |
+| MATLAB, Koka | `matlab`, `m`, `mat` / `koka`, `kk`, `kki` |
+
+YAML과 Bash는 자주 쓰는 구문을 중심으로 강조합니다. YAML의 여러 줄 문자열이나 Bash의 복잡한 변수 치환에서는 일부 색상이 다르게 보일 수 있습니다.
+
 본문 모드에서 코드 블록 오른쪽 위의 **코드 복사** 버튼을 누르면 저장 전 편집 내용까지 평문으로 복사합니다. 코드의 들여쓰기와 빈 줄은 유지하고, 마크다운 펜스와 언어 이름, 바깥 목록과 인용 기호는 제외합니다. 복사에 성공하면 버튼에 잠시 체크 표시가 나타납니다.
 
 ### 실행 취소와 다시 실행
