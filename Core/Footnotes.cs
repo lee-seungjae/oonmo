@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 
 namespace Oonmo;
 
@@ -11,6 +12,28 @@ public sealed record Footnote(string Id)
 
 internal static class Footnotes
 {
+    // 본문에서 복사한 수식이나 이전 복구본의 레이블도 각주에서는 원문으로 편집한다.
+    internal static Rich ExpandFormulas(Rich content)
+    {
+        if (!content.HasObjects || !content.Styles.Any(s => s.Label?.Formula != null)) return content;
+        var text = new StringBuilder();
+        var styles = ImmutableArray.CreateBuilder<Ink>();
+        foreach (var (start, end, ink) in content.Runs())
+        {
+            if (ink.Label is { Formula: not null } formula)
+            {
+                text.Append(formula.Raw);
+                styles.AddRange(Enumerable.Repeat(ink with { Label = null }, formula.Raw.Length));
+            }
+            else
+            {
+                text.Append(content.Text, start, end - start);
+                styles.AddRange(content.Styles.AsSpan(start, end - start));
+            }
+        }
+        return new(text.ToString(), styles.ToImmutable());
+    }
+
     internal static MarkdownLabel? Reference(string name) =>
         name.Length is > 0 and <= 999 && !name.Any(c => char.IsWhiteSpace(c) || c is '[' or ']' or '\\' || char.IsControl(c))
             ? new($"[^{name}]") { FootnoteId = name } : null;

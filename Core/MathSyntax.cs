@@ -14,11 +14,13 @@ internal static class MathSyntax
 
     public static MarkdownLabel? Inline(string text, int start)
     {
-        if (start + 2 >= text.Length || text[start] != '$' ||
-            text[start + 1] == '$' || char.IsWhiteSpace(text[start + 1])) return null;
-        int from = start + 1;
-        while (from < text.Length && text[from] == '`') from++;
-        int ticks = from - start - 1;
+        if (start + 2 >= text.Length || text[start] != '$') return null;
+        int width = text[start + 1] == '$' ? 2 : 1;
+        int from = start + width;
+        if (text[from] == '$' || char.IsWhiteSpace(text[from])) return null;
+        if (width == 1)
+            while (from < text.Length && text[from] == '`') from++;
+        int ticks = from - start - width;
         bool inCode = false;
         for (int i = from; i < text.Length && text[i] is not ('\r' or '\n' or '\uFFFC'); i++)
         {
@@ -40,9 +42,11 @@ internal static class MathSyntax
             if (text[i] != '$' || Escaped(text, i)) continue;
             // 금액 뒤에 붙은 코드 예문의 달러를 닫는 기호로 가져오지 않는다.
             if (inCode) return null;
-            // 금액 사이의 공백과 $10~$20의 두 번째 달러는 닫는 기호가 아니다.
-            if (char.IsWhiteSpace(text[i - 1]) || i + 1 < text.Length && char.IsAsciiDigit(text[i + 1])) return null;
-            return new(text[start..(i + 1)]) { Formula = text[from..i] };
+            // $a$$b$의 가운데 두 기호는 각각 첫 식을 닫고 다음 식을 연다.
+            if (char.IsWhiteSpace(text[i - 1])) return null;
+            if (width == 2 && !text.AsSpan(i).StartsWith("$$")) return null;
+            if (width == 1 && i + 1 < text.Length && char.IsAsciiDigit(text[i + 1])) return null;
+            return new(text[start..(i + width)]) { Formula = text[from..i] };
         }
         return null;
     }
@@ -85,9 +89,12 @@ internal static class MathSyntax
     public static string Write(MarkdownLabel label, Rich rich, int at)
     {
         if (label.Formula is not { } tex) return label.Raw;
-        return Wrap(tex, label.Raw[1] == '`' ||
+        string wrapped = Wrap(tex, label.Raw[1] == '`' ||
             at > 0 && (char.IsLetterOrDigit(rich.Text[at - 1]) || rich.Styles[at - 1].Label?.Formula != null) ||
-            at + 1 < rich.Length && (char.IsAsciiDigit(rich.Text[at + 1]) || rich.Styles[at + 1].Label?.Formula != null));
+            at + 1 < rich.Length && (char.IsAsciiLetterOrDigit(rich.Text[at + 1]) || rich.Styles[at + 1].Label?.Formula != null));
+        // 다른 글자를 지워 수식만 남으면 $$ 표기가 독립 수식으로 바뀔 수 있다.
+        if (label.Raw[1] == '$' && wrapped[1] != '`' && rich.Length > 1) return label.Raw;
+        return wrapped;
     }
 
     public static bool NeedsProtection(Rich rich, int at)
@@ -97,15 +104,20 @@ internal static class MathSyntax
         if (text[at + 1] == '$' || Inline(text, at) != null) return true;
         // 서식 기호나 다음 수식의 여는 달러가 글자와 맞붙는 경우도 보호한다.
         int next = text.AsSpan(at + 1).IndexOfAny('\n', '\uFFFC', '$');
-        return next >= 0 && text[at + 1 + next] != '\n' &&
-            (next == 0 || !char.IsWhiteSpace(text[at + next]));
+        if (next < 0 || text[at + 1 + next] == '\n') return false;
+        // GitHub에서는 $a 다음 공백 뒤의 수식도 첫 달러와 짝이 될 수 있다.
+        return rich.Styles[at + 1 + next].Label?.Formula != null || !char.IsWhiteSpace(text[at + next]);
     }
+
+    // 첫 닫는 기호 뒤에 글자가 더 있으면 인라인 스캐너가 남은 글자를 따로 읽는다.
+    public static bool SingleDisplay(ReadOnlySpan<char> line) =>
+        line.Length > 4 && line.StartsWith("$$") && line[2..].IndexOf("$$") == line.Length - 4;
 
     // 문단이나 표 안에서 닫히지 않은 $$금액 같은 줄까지 새 블록으로 나누지 않는다.
     public static bool DisplayStart(string line)
     {
         var text = line.AsSpan().Trim(" \t");
-        return text.StartsWith("$$") && (text.Length == 2 || text.Length > 4 && text.EndsWith("$$"));
+        return text.SequenceEqual("$$") || SingleDisplay(text);
     }
 
     public static string? Display(Func<int, string> raw, int start, int end, out int last)
@@ -113,13 +125,13 @@ internal static class MathSyntax
         last = start;
         var first = raw(start).AsSpan().TrimStart(" \t");
         if (!first.StartsWith("$$")) return null;
-        var head = first[2..].TrimEnd(" \t");
-        if (head.EndsWith("$$")) return head.Length > 2 ? head[..^2].ToString() : null;
+        var opening = first.TrimEnd(" \t");
+        if (opening[2..].IndexOf("$$") >= 0) return SingleDisplay(opening) ? opening[2..^2].ToString() : null;
 
         // 여는 줄과 닫는 줄에 식이 붙어 있는지를 각각 판정한다.
         // 기호만 있는 줄은 빼고 식 안의 들여쓰기와 줄 끝 공백은 보존한다.
         var parts = new List<string>();
-        if (!head.IsEmpty) parts.Add(first[2..].ToString());
+        if (opening.Length > 2) parts.Add(first[2..].ToString());
         for (int i = start + 1; i < end; i++)
         {
             string line = raw(i);

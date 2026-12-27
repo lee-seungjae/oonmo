@@ -250,7 +250,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     public void ApplyMermaid(string source) => ApplyFigure(source, "mermaid");
 
     public bool CanInsertMath => !SourceMode && !HasSelection && Current.Kind is not
-        (Kind.Code or Kind.Rule or Kind.Summary or Kind.Definition) && !Style.Has(Mark.Code);
+        (Kind.Code or Kind.Rule or Kind.Summary or Kind.Definition or Kind.Footnote) && !Style.Has(Mark.Code);
 
     public void ApplyMath(string source, bool display)
     {
@@ -887,10 +887,10 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return;
         }
         // 각주 안의 여러 문단을 붙여도 같은 정의 안에 남겨 둔다.
-        if (Current.Note != null && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
-            paste.Blocks is not [{ Leaf: Kind.Body, Path.IsEmpty: true }])
+        bool inNote = Current.Note != null && Doc.Locate(Start).Index == Doc.Locate(End).Index;
+        if (inNote && paste.Blocks is not [{ Leaf: Kind.Body, Path.IsEmpty: true }])
         {
-            Insert(paste.PlainText, false);
+            Insert(paste.Blocks.Any(b => b.IsMath) ? Markdown.Write(paste) : paste.PlainText, false);
             return;
         }
         if (SourceMode || Current is { Leaf: Kind.Definition, IsDefinitionLabel: false } && Doc.Locate(Start).Index == Doc.Locate(End).Index &&
@@ -904,7 +904,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             var block = blocks[k];
             var content = block.Content.CopyKeysAndLinks();
-            string text = CleanInput(block.Text, content);
+            if (inNote) content = Footnotes.ExpandFormulas(content);
+            string text = CleanInput(content.Text, content);
             if (text != block.Text) blocks[k] = block.Edit(content with { Text = text });
             else if (content != block.Content) blocks[k] = block with { Content = content };
         }
@@ -1153,17 +1154,19 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             return ticks % 2 != 0;
         }
         // 수식 안에서 먼저 닫힌 백틱, 별표, 각주 기호가 입력 단축키로 소비되지 않게 한다.
-        if (left[^1] is '$' or '`' or '*' or '_' or '~' or ']' or '>' && left.Contains('$'))
+        if (row.Note == null && left[^1] is '$' or '`' or '*' or '_' or '~' or ']' or '>' && left.Contains('$'))
         {
-            if (row.Leaf == Kind.Body && at == value.Length && left.Length > 4 &&
-                left.StartsWith("$$", StringComparison.Ordinal) && left.EndsWith("$$", StringComparison.Ordinal) &&
+            if (row.Leaf == Kind.Body && !row.InList && at == value.Length && MathSyntax.SingleDisplay(left) &&
                 !value.Styles.AsSpan().ContainsAnyExcept(default(Ink)))
             {
                 var display = new Block(Kind.Code, Rich.Plain(left[2..^2]), row.Eol, Language: "math") { Path = row.Path };
                 Apply(new(Doc.Change(i, 1, display), Caret - 4, Caret - 4));
                 return;
             }
-            int start = at == 1 ? -1 : left.LastIndexOf('$', at - 2);
+            // $$로 열었으면 두 번째 닫는 기호를 입력할 때까지 기다린다.
+            bool doubleClose = left.EndsWith("$$", StringComparison.Ordinal);
+            int start = left.AsSpan(0, at - (doubleClose ? 2 : 1)).LastIndexOf('$');
+            if (doubleClose && start > 0 && left[start - 1] == '$') start--;
             while (start > 0 && MathSyntax.Escaped(left, start)) start = left.LastIndexOf('$', start - 1);
             if (start >= 0 && start < at - 1 && !char.IsWhiteSpace(left[start + 1]) &&
                 !MathSyntax.Escaped(left, start) && !InCode(start) && !value.Styles[start].Has(Mark.Code))
@@ -1189,7 +1192,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         if (row.Kind == Kind.Body && row.Path.IsEmpty && left == "\uFFFC: " &&
             value.Styles[0].Label?.FootnoteId is { } name)
         {
-            var note = new Block(Kind.Footnote, value.Tail(at), row.Eol) { Note = new(name) };
+            var note = new Block(Kind.Footnote, Footnotes.ExpandFormulas(value.Tail(at)), row.Eol) { Note = new(name) };
             int pos = Caret - at;
             Apply(new(Doc.Change(i, 1, note), pos, pos));
             return;

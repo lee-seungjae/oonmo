@@ -47,12 +47,15 @@ public static partial class Markdown
 
     public static Rich Parse(string text, Ink parent = default, int depth = 0) => Parse(text, parent, depth, default);
 
-    private static Rich Parse(string text, Ink parent, int depth, ImageOffsets images, ParagraphSource? source = null, ReferenceTable? references = null)
+    private enum InlineContext { Body, ImageAlt, Footnote }
+
+    private static Rich Parse(string text, Ink parent, int depth, ImageOffsets images, ParagraphSource? source = null,
+        ReferenceTable? references = null, InlineContext context = InlineContext.Body)
     {
         // 서식이나 링크가 공백 사이에서 열리고 닫힐 수 있으므로 표시할 글자를 모두 읽고 판단한다.
         // 원문에 직접 들어 있던 줄 바꿈 방지 공백과 코드 안의 글자는 변환 대상에서 뺀다.
         List<int>? entities = text.Contains(SpaceEntity, StringComparison.Ordinal) ? [] : null;
-        var result = ParseInline(text, parent, depth, entities, 0, images, source, references: references);
+        var result = ParseInline(text, parent, depth, entities, 0, images, source, context, references);
         if (parent.Link == null && (text.Contains('&') ||
             result.Text.Contains("www.", StringComparison.Ordinal)))
             result = RestorePlainUrls(result);
@@ -99,18 +102,19 @@ public static partial class Markdown
 
     // 짝이 없는 서식 기호는 문자 그대로 두고 인라인 코드 안의 서식은 해석하지 않는다.
     private static Rich ParseInline(string text, Ink parent, int depth, List<int>? entities, int offset,
-        ImageOffsets images, ParagraphSource? source = null, bool inAlt = false, ReferenceTable? references = null)
+        ImageOffsets images, ParagraphSource? source = null, InlineContext context = InlineContext.Body, ReferenceTable? references = null)
     {
         if (depth > 12 || parent.Has(Mark.Code)) return Rich.Plain(text, parent);
         var value = new StringBuilder();
         var styles = ImmutableArray.CreateBuilder<Ink>();
-        var scanner = new InlineScanner(text, inAlt, references, inLink: parent.HasLinkSyntax);
+        bool inAlt = context == InlineContext.ImageAlt;
+        var scanner = new InlineScanner(text, context, references, inLink: parent.HasLinkSyntax);
         int lineStart = 0, referenceBreakEnd = -1;
         Dictionary<int, InlinePair>? pairs = null;
         Stack<(InlinePair Pair, Ink Parent)>? active = null;
         void Add(Rich r) { value.Append(r.Text); styles.AddRange(r.Styles); }
         void Nested(int start, string body, Ink ink) =>
-            Add(ParseInline(body, ink, depth + 1, entities, offset + value.Length, images.At(start), inAlt: inAlt, references: references));
+            Add(ParseInline(body, ink, depth + 1, entities, offset + value.Length, images.At(start), context: context, references: references));
         for (int i = 0; i < text.Length;)
         {
             if (active is { Count: > 0 } && i == active.Peek().Pair.Close)
@@ -121,7 +125,7 @@ public static partial class Markdown
                 continue;
             }
             char c = text[i];
-            if (!inAlt && c == '$' && MathSyntax.Inline(text, i) is { } math)
+            if (c == '$' && scanner.MathAt(i) is { } math)
             {
                 Add(math.AsRich(parent));
                 i += math.Raw.Length;
@@ -273,7 +277,7 @@ public static partial class Markdown
             {
                 // 설명 안의 링크와 이미지는 표시 글자만 쓰고 문서의 이미지 경로에는 등록하지 않는다.
                 string alt = ParseInline(text[(i + 2)..image.LabelEnd], default, depth + 1, null, 0, default,
-                    inAlt: true, references: references).PlainText;
+                    context: InlineContext.ImageAlt, references: references).PlainText;
                 if (image.Reference != null) images.Add(i, image.End - i);
                 else images.Add(image.Angled ? image.Start - 1 : image.Start, image.Angled ? image.Length + 2 : image.Length);
                 var path = image.Read(text);
@@ -292,7 +296,7 @@ public static partial class Markdown
                 {
                     var inner = ParseInline(label, parent with { Target = target }, depth + 1, entities, offset + value.Length,
                         images.At(i + 1), label.AsSpan().ContainsAny('\r', '\n') ? new ParagraphSource(label, 0) : null,
-                        inAlt, references);
+                        context, references);
                     var use = ReferenceUse.Capture(text[i..link.End], inner, parent);
                     var linked = target with { Reference = use };
                     Add(inner with { Styles = [.. inner.Styles.Select(s => s with { Target = linked })] });
@@ -340,13 +344,16 @@ public static partial class Markdown
         return hard ? '\n' : ' ';
     }
 
-    private sealed class InlineScanner(string text, bool inAlt = false, ReferenceTable? references = null, bool inLink = false)
+    private sealed class InlineScanner(string text, InlineContext context = InlineContext.Body, ReferenceTable? references = null, bool inLink = false)
     {
+        private bool InAlt => context == InlineContext.ImageAlt;
         private int noCommentEnd = int.MaxValue;
+
+        public MarkdownLabel? MathAt(int start) => context == InlineContext.Body ? MathSyntax.Inline(text, start) : null;
 
         // 링크 표시 글자 안에서 주소를 다시 찾으면 닫는 서식 기호까지 주소로 건너뛴다.
         public PlainUrl? PlainUrlAt(int start, int limit) =>
-            inAlt || inLink ? null : PlainUrl.At(text, start, limit, source: true);
+            InAlt || inLink ? null : PlainUrl.At(text, start, limit, source: true);
 
         public int? CommentEnd(int start)
         {
@@ -470,7 +477,7 @@ public static partial class Markdown
                     bool image = text[start] == '!';
                     if (!image && start < lastLink) continue;
                     // 본문에서 빈 문구는 편집할 수 있게 원문으로 두되, 대체 텍스트에는 남기지 않는다.
-                    if (!image && i == start + 1 && !inAlt) continue;
+                    if (!image && i == start + 1 && !InAlt) continue;
                     var match = references != null && text.AsSpan(start, i - start).ContainsAny('\r', '\n')
                         ? null : ReadDestination(text, i);
                     match ??= ReadReference(text, start, i, references);
@@ -487,7 +494,7 @@ public static partial class Markdown
         private int LiteralEnd(int start)
         {
             if (EscapedPunctuation(text, start)) return start + 2;
-            if (!inAlt && text[start] == '$' && MathSyntax.Inline(text, start) is { } math)
+            if (text[start] == '$' && MathAt(start) is { } math)
                 return start + math.Raw.Length;
             if (text[start] == '<' && text.AsSpan(start).StartsWith(MathSyntax.LiteralDollar))
                 return start + MathSyntax.LiteralDollar.Length;
@@ -539,7 +546,7 @@ public static partial class Markdown
                     continue;
                 }
                 if (token == null && text[j] is '*' or '_' or '~') return j;
-                if (text[j] == '<' && !inAlt && MarkTag.Match(text, j) is { Success: true } mark)
+                if (text[j] == '<' && !InAlt && MarkTag.Match(text, j) is { Success: true } mark)
                 {
                     bool closing = mark.Groups["closing"].Success;
                     if (token == null && !closing && FindMarkClose(mark) is { } close)

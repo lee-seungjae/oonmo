@@ -97,6 +97,9 @@ internal static class FormulaTests
         escape.Insert("!");
         Eq(Markdown.Read(Markdown.Write(escape.Doc)).Text, "$x$!", "일반 달러 보존");
         LiteralDollars();
+        DollarBoundaries();
+        ListFormulas();
+        FootnoteFormulas();
         foreach (var raw in new[] { "$a*b*c$", "$`x_1 + y_2`$", @"$\frac{a_1}{b^2}$", @"$\$5$", "$[x](z)$" })
         {
             var typed = Type(raw);
@@ -137,12 +140,113 @@ internal static class FormulaTests
             var edit = new Editor(Markdown.ReadFile(raw));
             edit.Move(edit.Doc.Text.Length);
             edit.Insert("!");
-            var read = Markdown.ReadFile(Markdown.Write(edit.Doc));
+            string saved = Markdown.Write(edit.Doc);
+            if (raw == "$a $$x$$") Eq(saved, "<span>$</span>a $$x$$!", "평문 달러와 수식의 시작 구분");
+            var read = Markdown.ReadFile(saved);
             Eq(read.Text, edit.Doc.Text, "달러가 있는 문단 편집 후 재열기 " + raw);
             Eq(read.Blocks[^1].Content.Styles.SequenceEqual(edit.Doc.Blocks[^1].Content.Styles), true, "서식과 수식 유지 " + raw);
         }
         Eq(Inline(Markdown.Read("$a <span>$</span>$ 뒤 $x$")).Single(), "x", "평문 달러 뒤의 수식만 인식");
         Eq(Inline(Markdown.Read("$`<span>$</span>`$")).Single(), "<span>$</span>", "백틱 안의 수식 원문 보존");
+    }
+
+    private static void DollarBoundaries()
+    {
+        foreach (var (raw, visible, tex) in new[]
+        {
+            ("$$x^2$$ 뒤", "\uFFFC 뒤", "x^2"), ("앞 $$x$$ 뒤", "앞 \uFFFC 뒤", "x"),
+            ("$$x$$y$$", "\uFFFCy$$", "x"), ("$a$$b$", "\uFFFC\uFFFC", "a;b"),
+            ("$$x$$ $$y$$", "\uFFFC \uFFFC", "x;y"), ("**$$a*b*c$$**", "\uFFFC", "a*b*c"),
+            ("[$$a[b]$$](a.md)", "\uFFFC", "a[b]"), ("코드 `$$x$$`", "코드 $$x$$", "")
+        })
+        {
+            var e = new Editor(Markdown.ReadFile(raw));
+            Eq((e.Doc.Text, string.Join(';', Inline(e.Doc))), (visible, tex), "수식 경계 " + raw);
+            Eq(Markdown.Write(e.Doc), raw, "편집 전 달러 표기 보존 " + raw);
+            e.Move(e.Doc.Text.Length);
+            e.Insert("!");
+            string saved = Markdown.Write(e.Doc);
+            if (raw == "$a$$b$") Eq(saved, "$`a`$$`b`$!", "인접한 두 수식은 백틱으로 구분");
+            if (raw == "$$x$$y$$") Eq(saved, "$`x`$y<span>$</span>$!", "수식 뒤의 영문자와 달러 보존");
+            var read = Markdown.ReadFile(saved);
+            Eq((read.Text, string.Join(';', Inline(read))), (visible + "!", tex), "편집 후 수식과 남은 글자 보존 " + raw);
+        }
+        var edit = new Editor(Markdown.ReadFile("앞 $$x$$"));
+        edit.Select(2, 3);
+        edit.SetSourceMode(true);
+        Eq(edit.SelectedText, "$$x$$", "두 달러 인라인 수식의 소스 선택 범위");
+        edit.SetSourceMode(false);
+        edit.Select(0, 2);
+        edit.Delete(true);
+        Eq(Markdown.Write(edit.Doc), "$x$", "앞의 글자를 지워도 인라인 수식 유지");
+        var paste = Type("");
+        paste.Paste("앞 $$x$$ 뒤");
+        Eq(Inline(paste.Doc).Single(), "x", "한 줄에 섞인 두 달러 수식 붙여넣기");
+        Eq(Type("앞 $$x$$ 뒤").Doc.Text, "앞 \uFFFC 뒤", "두 달러 인라인 수식 입력");
+    }
+
+    private static void ListFormulas()
+    {
+        foreach (string raw in new[]
+        {
+            "- 항목\n  $$\n  x+y\n  $$", "1. 항목\n   $$\n   x+y\n   $$", "- [ ] 항목\n  $$\n  x+y\n  $$",
+            "- 부모\n  - 항목\n    $$\n    x+y\n    $$", "> - 항목\n>   $$\n>   x+y\n>   $$"
+        })
+        {
+            var e = new Editor(Markdown.ReadFile(raw));
+            Eq((e.Doc.Blocks[^1].InList, e.Doc.Blocks[^1].Text), (true, "항목 $$ x+y $$"), "목록 문단 안의 달러 평문 " + raw);
+            Eq(Markdown.Write(e.Doc), raw, "목록 들여쓰기와 개행 유지 " + raw);
+            e.Move(e.Doc.Text.Length);
+            e.Insert("!");
+            Eq(Markdown.Read(Markdown.Write(e.Doc)).Text, e.Doc.Text, "목록 안 달러 평문 재열기 " + raw);
+        }
+        Eq(Markdown.Read("- $$\n  x+y\n  $$").Text, "$$ x+y $$", "항목 첫 줄부터 이어지는 평문");
+        foreach (string raw in new[] { "- $$x$$", "- 항목\n  $$x$$", "- [ ] $$x$$", "| 값 |\n| --- |\n| $$x$$ |" })
+            Eq(Inline(Markdown.Read(raw)).Single(), "x", "목록과 표의 한 줄 인라인 수식 " + raw);
+        foreach (string raw in new[] { "- 항목\n\n  $$\n  x+y\n  $$", "- 항목\n  ```math\n  x+y\n  ```" })
+        {
+            var block = Markdown.Read(raw).Blocks[^1];
+            Eq((block.InList, block.IsMath, block.Text), (true, true, "x+y"), "목록의 별도 수식 문단 " + raw);
+        }
+    }
+
+    private static void FootnoteFormulas()
+    {
+        const string raw = "본문 $x$[^a]\n\n[^a]: $x$와 $$x^2$$, **$y$**, [$$z$$](a.md)";
+        var e = new Editor(Markdown.ReadFile(raw));
+        e.Move(e.Doc.Text.Length);
+        Eq(e.Current.Text, "$x$와 $$x^2$$, $y$, $$z$$", "각주 안의 달러는 서식과 링크 안에서도 글자");
+        Eq(Inline(e.Doc).Single(), "x", "각주 밖의 수식만 해석");
+        Eq(e.CanInsertMath, false, "각주에서 수식 삽입 비활성화");
+        e.ApplyMath("a", true);
+        e.ApplyMath("b", false);
+        Eq(Markdown.Write(e.Doc), raw, "각주에 수식을 적용해도 원문 유지");
+        foreach (char c in " $a$와 $$b$$") e.Insert(c.ToString());
+        Eq(e.Current.Text.EndsWith(" $a$와 $$b$$", StringComparison.Ordinal), true, "각주 입력 단축키 제외");
+        e.Paste(" $$c$$ 뒤");
+        var copy = new Editor(Markdown.Read("**$d$**"));
+        copy.Select(0, 1);
+        e.Paste(copy.CopySelection());
+        Eq(e.Current.Text.EndsWith(" $$c$$ 뒤$d$", StringComparison.Ordinal), true, "각주 외부와 내부 붙여넣기에서 달러 보존");
+        Eq(e.Current.Content.Styles[^1].Has(Mark.Bold), true, "붙여넣은 수식의 바깥 서식 유지");
+        Eq(Inline(e.Doc).Length, 1, "각주에는 입력·붙여넣기 후에도 수식 없음");
+        Eq(Markdown.ReadFile(Markdown.Write(e.Doc)).Text, e.Doc.Text, "각주 달러 편집 후 재열기");
+        e.Paste("$$\nx+y\n$$");
+        Eq(e.Current.Text.EndsWith("$$\nx+y\n$$", StringComparison.Ordinal), true, "각주에 독립 수식 붙여넣기 시 구분 기호 보존");
+        Eq(Markdown.ReadFile(Markdown.Write(e.Doc)).Text, e.Doc.Text, "여러 줄 수식을 붙여넣은 각주 재열기");
+
+        var moved = new Editor(Markdown.ReadFile("글[^a][^b]\n\n> [^a]: $$x$$\n\n- [^b]: $`y`$"));
+        moved.Insert("앞");
+        var reopened = Markdown.ReadFile(Markdown.Write(moved.Doc));
+        Eq((reopened.Blocks[^2].Text, reopened.Blocks[^1].Text, Inline(reopened).Length),
+            ("$$x$$", "$y$", 0), "인용과 목록에서 옮긴 각주도 수식 없이 일반 마크다운으로 해석");
+
+        var old = new Document([new Block(Kind.Footnote, Markdown.Parse("**$x$**"), "") { Note = new("a") }], "\n");
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, old);
+        using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
+        var restored = RecoveryFormat.Read(archive).Blocks.Single();
+        Eq((restored.Text, restored.Content.Styles[0].Has(Mark.Bold)), ("$x$", true), "이전 각주 수식 복구 시 원문과 강조 유지");
     }
 
     private static void DisplayDelimiters()

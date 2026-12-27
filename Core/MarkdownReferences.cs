@@ -248,9 +248,11 @@ public static partial class Markdown
 
     // 사용처와 정의를 따로 붙여넣으면 사용처만 있는 동안에는 일반 글자다.
     // 앞뒤의 평문이나 별표, 직접 지정한 서식은 마크다운으로 다시 해석하지 않는다.
-    private static Rich ResolvePlainReferences(Rich content, ReferenceTable table)
+    private static Rich ResolvePlainReferences(Block block, ReferenceTable table)
     {
-        var scanner = new InlineScanner(content.Text, references: table);
+        var content = block.Content;
+        var context = block.Note == null ? InlineContext.Body : InlineContext.Footnote;
+        var scanner = new InlineScanner(content.Text, context, table);
         var text = new StringBuilder();
         var styles = ImmutableArray.CreateBuilder<Ink>();
         int start = 0;
@@ -264,7 +266,7 @@ public static partial class Markdown
             if (end < content.Length && content.Text[end] == ':' && content.Text[i] == '[' &&
                 content.Text.AsSpan(0, i).Trim(" \t").IsEmpty && LabelEnd(content.Text, i) == end - 1) continue;
             if (content.Styles.AsSpan(i, end - i).ContainsAnyExcept(default(Ink))) continue;
-            var part = Parse(content.Text[i..end], default, 0, default, references: table);
+            var part = Parse(content.Text[i..end], default, 0, default, references: table, context: context);
             text.Append(content.Text, start, i - start).Append(part.Text);
             styles.AddRange(content.Styles.AsSpan(start, i - start));
             styles.AddRange(part.Styles);
@@ -317,7 +319,7 @@ public static partial class Markdown
                 if (b.Source == null)
                 {
                     if (references != null && b.Text.Contains('['))
-                        b = b.Edit(ResolvePlainReferences(b.Content, references));
+                        b = b.Edit(ResolvePlainReferences(b, references));
                     if (!b.Content.HasReferences) continue;
                 }
                 string raw = Serialize(b, doc.NewLine);

@@ -210,6 +210,7 @@ public static class RecoveryFormat
             if (styles.Count != b.Text.Length) throw new InvalidDataException();
             // 레이블 도입 전의 복구본에는 정의가 일반 글자로 들어 있다.
             var content = new Rich(b.Text, styles.MoveToImmutable());
+            if (b.Kind == Kind.Footnote) content = Footnotes.ExpandFormulas(content);
             if (b.Kind == Kind.Definition && !content.HasObjects && b.Source is { } rawDefinition && Markdown.IsDefinition(rawDefinition))
                 content = Markdown.DefinitionLabel(rawDefinition).AsRich();
             if ((b.Kind == Kind.Footnote) != (b.FootnoteId != null) ||

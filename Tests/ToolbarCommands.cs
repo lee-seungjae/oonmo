@@ -108,6 +108,12 @@ internal static class ToolbarCommands
         w.Click("TableItem");
         Eq(w.Visible("AddAbove"), true, "삽입 메뉴에서 표 편집");
         Escape();
+        editor = Open("본문[^a]\n\n[^a]: $x$");
+        editor.Move(editor.Doc.Text.Length);
+        w.Click("InsertButton");
+        Eq((w.Get("InlineMathItem").IsDisabled, w.Get("DisplayMathItem").IsDisabled),
+            (true, true), "각주에서는 두 수식 삽입 명령 모두 비활성화");
+        Escape();
         w.Close();
     }
 }

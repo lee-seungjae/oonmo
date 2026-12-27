@@ -280,7 +280,7 @@ public static partial class Markdown
             string line = match.Groups[1].Value;
             int skip = match.Index == 0 ? prefix : line.Length - line.AsSpan().TrimStart(" \t").Length;
             var part = Parse(line[skip..].TrimEnd(' ', '\t'), default, 0, offsets.At(match.Index + skip),
-                references: references);
+                references: references, context: InlineContext.Footnote);
             text.Append(part.Text);
             styles.AddRange(part.Styles);
         }
@@ -397,6 +397,7 @@ public static partial class Markdown
                     begin = content;
                 }
             }
+            bool inItem = outer is [.., { Kind: ContainerKind.Item }];
             char previousMarker = '\0';
             for (int i = begin; i < end;)
             {
@@ -534,7 +535,9 @@ public static partial class Markdown
                     i = Math.Min(stop, end - 1);
                     if (stop == end) fenceEnds?.Add(lines[i].Start + lines[i].Raw.Length);
                 }
-                else if (!taskLine && MathSyntax.Display(Raw, i, end, out int lastMath) is { } formula)
+                // 목록에서는 빈 줄 뒤에 따로 놓인 여러 줄 수식만 독립 블록이다.
+                else if (!taskLine && (!inItem || i > begin && lines[i - 1].Blank) &&
+                    MathSyntax.Display(Raw, i, end, out int lastMath) is { } formula && (!inItem || lastMath > i))
                 {
                     block = new(Kind.Code, Rich.Plain(formula), "", Language: "math");
                     i = lastMath;
@@ -589,11 +592,11 @@ public static partial class Markdown
                                 continue;
                             }
                         }
-                        if (Interrupts(Raw(next), inParagraph: next < end)) break;
+                        if (Interrupts(Raw(next), inParagraph: next < end, inItem: inItem)) break;
                         if (next == end)
                         {
                             // 기호를 생략한 연속 줄은 본문만 이어받고 바깥 목록의 형제는 남겨 둔다.
-                            if (extend == null || Interrupts(Raw(i), inParagraph: true)) break;
+                            if (extend == null || Interrupts(Raw(i), inParagraph: true, inItem: inItem)) break;
                             end = extend(end);
                         }
                         if (next + 1 < end && TableHeader(Raw(next), Raw(next + 1)) != null) break;
@@ -679,9 +682,10 @@ public static partial class Markdown
 
     // 문단을 끊고 새 목록을 시작하려면 첫 항목에 내용이 있고 번호가 1이어야 한다.
     // 이미 열려 있는 목록의 다음 형제나 빈 줄 뒤에서 시작하는 목록에는 이 제한이 없다.
-    private static bool Interrupts(string text, bool inParagraph = false)
+    private static bool Interrupts(string text, bool inParagraph = false, bool inItem = false)
     {
-        if (Rule.IsMatch(text) || Fence.IsMatch(text) || MathSyntax.DisplayStart(text) || TableBoundary.IsMatch(text) && !IsImageLine(text))
+        if (Rule.IsMatch(text) || Fence.IsMatch(text) || !inItem && MathSyntax.DisplayStart(text) ||
+            TableBoundary.IsMatch(text) && !IsImageLine(text))
             return true;
         var prefix = Prefix.Match(text);
         if (!inParagraph || !prefix.Groups["gap"].Success) return prefix.Success;
@@ -1770,7 +1774,7 @@ public static partial class Markdown
                         }
                     }
                     // 문자로 입력한 달러가 저장 뒤 수식의 시작이 되지 않게 한다.
-                    if (c == '$' && MathSyntax.NeedsProtection(rich, a + i))
+                    if (c == '$' && kind != Kind.Footnote && MathSyntax.NeedsProtection(rich, a + i))
                     {
                         output.Append(MathSyntax.LiteralDollar);
                         continue;
