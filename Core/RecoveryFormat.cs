@@ -43,24 +43,37 @@ public static class RecoveryFormat
     internal sealed record Body(string NewLine, string Preamble, Paragraph[] Blocks,
         Picture?[]? SourceImages = null, string? Verbatim = null, DefinitionGap[]? Definitions = null, int[]? SourceOrder = null);
 
+    // 길이가 같은 그림만 비교한다. 파일 앞부분이 같은 경우도 많아 중간과 끝을 먼저 확인하되
+    // 원본 바이트가 전부 일치할 때만 같은 그림으로 취급한다.
+    private static readonly IEqualityComparer<ImmutableArray<byte>> ImageByteComparer =
+        EqualityComparer<ImmutableArray<byte>>.Create(
+            (a, b) => a == b || a.Length == b.Length &&
+                a[^1] == b[^1] && a[a.Length / 2] == b[b.Length / 2] && a.AsSpan().SequenceEqual(b.AsSpan()),
+            data => data.Length);
+
     public static void Write(ZipArchive archive, Document document)
     {
-        var images = new Dictionary<ImmutableArray<byte>, int>();
+        // 별도로 읽은 그림을 여러 번 붙여넣어도 같은 배열은 한 번만 검사한다.
+        var byReference = new Dictionary<ImmutableArray<byte>, int>();
+        var byContent = new Dictionary<ImmutableArray<byte>, int>(ImageByteComparer);
+        int SaveBytes(ImmutableArray<byte> bytes)
+        {
+            if (byReference.TryGetValue(bytes, out int index)) return index;
+            if (!byContent.TryGetValue(bytes, out index))
+            {
+                index = byContent.Count;
+                byContent.Add(bytes, index);
+                using var entry = archive.CreateEntry($"images/{index}", CompressionLevel.NoCompression).Open();
+                entry.Write(bytes.AsSpan());
+            }
+            byReference.Add(bytes, index);
+            return index;
+        }
+
         Picture? SaveImage(DocumentImage? image)
         {
             if (image == null) return null;
-            int? data = null;
-            if (!image.Data.IsEmpty)
-            {
-                if (!images.TryGetValue(image.Data, out int index))
-                {
-                    index = images.Count;
-                    images.Add(image.Data, index);
-                    using var entry = archive.CreateEntry($"images/{index}", CompressionLevel.NoCompression).Open();
-                    entry.Write(image.Data.AsSpan());
-                }
-                data = index;
-            }
+            int? data = image.Data.IsEmpty ? null : SaveBytes(image.Data);
             return new(image.Alt, image.Target, image.Title, image.Directory, image.Width, data, image.DocumentName,
                 image.SourceTarget, image.Angled, image.Reference, image.HtmlTag);
         }

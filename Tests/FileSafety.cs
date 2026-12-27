@@ -77,9 +77,38 @@ static class FileSafety
         Eq(Markdown.Write(Restore(edited.Doc)), Markdown.Write(edited.Doc), "편집으로 원문이 사라진 코드 복구");
     }
 
+    private static void RecoveryImages()
+    {
+        var first = new DocumentImage("원본", "a.png") { Width = 80, Data = [1, 2, 3, 4] };
+        var copy = new DocumentImage("사본", "b.png") { Width = 160, Data = [1, 2, 3, 4] };
+        var other = new DocumentImage("다른 그림", "c.png") { Data = [1, 0, 3, 4] };
+        Eq(first.Data == copy.Data, false, "같은 내용을 별도 배열로 준비");
+        var editor = new Editor(Markdown.Read(""));
+        editor.InsertImages([first, copy, other]);
+        foreach (bool source in new[] { false, true })
+        {
+            editor.SetSourceMode(source);
+            using var buffer = new MemoryStream();
+            using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true)) RecoveryFormat.Write(zip, editor.Doc);
+            using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
+            Eq(archive.Entries.Count(e => e.FullName.StartsWith("images/")), 2, "같은 바이트의 미저장 이미지는 한 번만 기록");
+            var restored = new Editor(RecoveryFormat.Read(archive, 3));
+            Eq(restored.SourceMode, source, "그림을 삽입한 문서의 편집 모드 복구");
+            restored.SetSourceMode(false);
+            var pictures = restored.Doc.Blocks.SelectMany(b => b.Content.Images()).Select(p => p.Image).ToArray();
+            Eq(pictures.Length, 3, "중복된 그림도 삽입 위치마다 복구");
+            Eq(pictures[0].Data == pictures[1].Data && pictures[0].Data.AsSpan().SequenceEqual(first.Data.AsSpan()),
+                true, "별도로 삽입한 같은 그림이 원본 바이트 공유");
+            Eq(pictures[2].Data.AsSpan().SequenceEqual(other.Data.AsSpan()), true, "길이가 같아도 한 바이트가 다르면 별도 복구");
+            Eq((pictures[0].Alt, pictures[0].Target, pictures[0].Width), ("원본", "a.png", (int?)80), "첫 그림의 설명과 폭 유지");
+            Eq((pictures[1].Alt, pictures[1].Target, pictures[1].Width), ("사본", "b.png", (int?)160), "두 번째 그림의 설명과 폭 유지");
+        }
+    }
+
     public static void Model()
     {
         RecoveryValidation();
+        RecoveryImages();
         var folder = Directory.CreateTempSubdirectory("Oonmo-Save-");
         try
         {
