@@ -90,6 +90,14 @@ internal abstract class WindowView : Component
         .row { display:flex;align-items:center;flex-direction:row;gap:8px; }
         .column { display:flex;flex-direction:column;gap:10px; }
         .dialog { padding:22px;gap:14px;background:#fafcfb; }
+        .paste-scroll { overflow-y:auto; }
+        .paste-preview { gap:0;background:white;border:1px solid #cfdedb;border-radius:6px;overflow:hidden; }
+        .paste-row { height:34px;align-items:stretch;flex-shrink:0;gap:0;border-top:1px solid #dee6e5; }
+        .paste-head { background:#edf4f2;font-weight:bold;text-align:center;border-top:0; }
+        .paste-value { padding:7px 10px;border-left:1px solid #dee6e5; }
+        .paste-value:first-child { border-left:0; }
+        button.aw-checkbox { background:transparent;padding:0; }
+        button.aw-checkbox:hover { color:#127669; }
         .grow { flex:1 1 0;min-width:0;min-height:0; }
         .ellipsis { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
         .small { font-size:12px;color:#536665; }

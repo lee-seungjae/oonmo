@@ -33,17 +33,27 @@ public sealed partial class Editor
         Doc.Blocks[Doc.Locate(Start).Index].Leaf is not (Kind.Cell or Kind.Code or Kind.Rule) &&
         Doc.Blocks[Doc.Locate(End).Index].Leaf is not (Kind.Cell or Kind.Code or Kind.Rule);
 
-    public void InsertTable(int rows, int columns)
+    public void InsertTable(int rows, int columns) => InsertTable(rows, columns, Doc.NewLine, null);
+
+    public void PasteTable(TsvTable table, bool firstRowIsHeader)
+    {
+        // GitHub 표에는 머리글이 필요하므로 첫 행이 데이터이면 빈 머리글을 앞에 둔다.
+        int offset = firstRowIsHeader ? 0 : 1;
+        InsertTable(table.Rows + offset, table.Columns, EmptyBody ? table.NewLine : Doc.NewLine,
+            (row, column) => row < offset ? "" : table[row - offset, column]);
+    }
+
+    private void InsertTable(int rows, int columns, string newLine, Func<int, int, string>? value)
     {
         if (!CanInsertTable || rows < 1 || columns < 1) return;
         var cells = new List<Block>();
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < columns; c++)
-                cells.Add(EmptyCell(c == columns - 1 ? Doc.NewLine : "") with
+                cells.Add(new Block(Kind.Cell, Rich.Plain(value?.Invoke(r, c) ?? ""), c == columns - 1 ? newLine : "")
                 {
                     Path = [r == 0 && c == 0 ? PathStep.Table([.. new ColumnAlignment[columns]]) : new(ContainerKind.Table)]
                 });
-        Paste(new Document([.. cells], Doc.NewLine), focusTable: true);
+        Paste(new Document([.. cells], newLine), focusTable: true);
     }
 
     public ColumnAlignment CurrentAlignment => Current.Cell is { } cell

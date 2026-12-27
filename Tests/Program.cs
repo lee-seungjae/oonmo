@@ -29,6 +29,7 @@ ImagePlayback.Model();
 ImageResizing.Model();
 RemoteImages.Model();
 Tables.Model();
+TablePaste.Model();
 Containers.Legacy();
 Containers.Structure();
 if (Environment.GetEnvironmentVariable("OONMO_TEST_WEBVIEW") == "1")
@@ -659,6 +660,7 @@ RunDesktop((lifetime, window) =>
     CodeHighlighting.Window(window, Open);
     CodeLanguages.Window(window, Open);
     CodeCopy.Window(window, Open);
+    TablePaste.Window(lifetime, window, Open);
     GitHubLayout.Document(window, Open);
     GitHubLayout.Bullets(window, Open, Key);
     GitHubLayout.Resize(window, Open);

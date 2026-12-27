@@ -20,6 +20,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     } = new(Markdown.Read(""));
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly SelectionClipboard selection;
+    private readonly Func<TsvTable, Task<TablePasteChoice>> chooseTablePaste;
     private readonly DocumentWindows windows;
     private Document? saved;
     private DocumentFile? file;
@@ -27,10 +28,11 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     private string? hint;
     private bool bom;
 
-    internal MainWindowViewModel(IDocumentDialogs dialogs, Func<Uri, Task<bool>> launchUri, RemoteImageSource remote,
-        string? recoveryFolder, DocumentWindows windows)
+    internal MainWindowViewModel(IDocumentDialogs dialogs, Func<Uri, Task<bool>> launchUri,
+        Func<TsvTable, Task<TablePasteChoice>> chooseTablePaste, RemoteImageSource remote, string? recoveryFolder, DocumentWindows windows)
     {
         this.windows = windows;
+        this.chooseTablePaste = chooseTablePaste;
         selection = windows.Clipboard;
         if (recoveryFolder != null) recovery = new(recoveryFolder, RecoveryWarning);
         RemoteImages = remote;
@@ -385,21 +387,37 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     internal void Paste(bool plain) => Run(async () =>
     {
         if (Clipboard is not { } clipboard) return;
-        plain |= SourceMode;
-        if (!plain && await selection.Read(clipboard) is { } fragment)
+        if (plain || SourceMode)
+        {
+            if (await clipboard.GetTextAsync() is { Length: > 0 } raw) Editor.Insert(raw, false);
+            return;
+        }
+        if (await selection.Read(clipboard) is { } fragment)
+        {
             Editor.Paste(fragment);
-        else if (!plain && await clipboard.GetFilesAsync() is { Count: > 0 } files &&
+            return;
+        }
+        if (await clipboard.GetFilesAsync() is { Count: > 0 } files &&
             files.Where(f => ImageStore.Supported(f.Name)).ToArray() is { Length: > 0 } images)
+        {
             await InsertFiles(images);
-        else if (!plain && await clipboard.GetImageAsync() is { } bitmap)
+            return;
+        }
+
+        // 엑셀은 복사한 범위를 그림과 탭 구분 텍스트로 함께 제공할 수 있다.
+        var text = await clipboard.GetTextAsync();
+        if (Editor.CanInsertTable && text != null && TsvTable.Parse(text) is { } table)
+        {
+            var choice = await chooseTablePaste(table);
+            if (choice == TablePasteChoice.Text) Editor.Insert(text, false);
+            else if (choice is TablePasteChoice.FirstRowHeader or TablePasteChoice.BlankHeader)
+                Editor.PasteTable(table, choice == TablePasteChoice.FirstRowHeader);
+        }
+        else if (await clipboard.GetImageAsync() is { } bitmap)
         {
             using (bitmap) Editor.InsertImages([ImageStore.Screenshot(bitmap)]);
         }
-        else if (await clipboard.GetTextAsync() is { Length: > 0 } text)
-        {
-            if (plain) Editor.Insert(text, false);
-            else Editor.Paste(text);
-        }
+        else if (!string.IsNullOrEmpty(text)) Editor.Paste(text);
     });
 
     public void Dispose()
