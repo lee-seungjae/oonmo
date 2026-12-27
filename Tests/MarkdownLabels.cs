@@ -120,7 +120,7 @@ static class MarkdownLabels
         var editor = surface.Editor;
         editor.Paste("앞<!--메모-->뒤\n\n[문서]: /a");
         PumpUi();
-        void CheckLabel(int at, Color background)
+        void CheckLabel(int at, Color background, Color ink)
         {
             using var frame = window.Capture();
             var box = surface.GetTextBounds(at, 1);
@@ -128,14 +128,18 @@ static class MarkdownLabels
             float scale = (float)window.Native.RenderScale;
             Color Pixel(float x, float y) => frame.GetPixel((int)((p.X + x) * scale), (int)((p.Y + y) * scale));
             Eq(Pixel(4, box.Height / 2), background, "레이블 왼쪽 여백의 배경색");
-            // 가장자리의 흰 종이를 제외하고 글자 획에서 밝은 픽셀을 찾는다.
+            // 테두리를 제외하고 글자 획을 찾는다. 안티앨리어싱으로 배경색이 섞일 수 있다.
             for (int y = 3; y < box.Height - 3; y++)
                 for (int x = 7; x < box.Width - 7; x++)
-                    if (Pixel(x, y) is { R: > 0.95f, G: > 0.95f, B: > 0.95f }) return;
-            throw new Exception("레이블 안에 흰 글자가 보이지 않습니다.");
+                {
+                    var pixel = Pixel(x, y);
+                    if (Math.Abs(pixel.R - ink.R) < 0.1f && Math.Abs(pixel.G - ink.G) < 0.1f &&
+                        Math.Abs(pixel.B - ink.B) < 0.1f) return;
+                }
+            throw new Exception("레이블 안에서 지정한 글자색을 찾지 못했습니다.");
         }
-        CheckLabel(1, Color.Parse("#DEE7E3"));
-        CheckLabel(editor.Doc.Start(1), Color.Parse("#DEE7E3"));
+        CheckLabel(1, Color.Parse("#DEE7E3"), Color.Parse("#546A61"));
+        CheckLabel(editor.Doc.Start(1), Color.Parse("#DEE7E3"), Color.Parse("#546A61"));
 
         void Click(int at)
         {
@@ -151,7 +155,7 @@ static class MarkdownLabels
         }
         Click(1);
         Eq(editor.SelectedLabel?.Caption, "주석", "한 번 클릭하면 주석 선택");
-        CheckLabel(1, Color.Parse("#A4B9B0"));
+        CheckLabel(1, Color.Parse("#A4B9B0"), Color.Parse("#33483F"));
         Click(1);
         var dialog = Dialog();
         Eq(dialog.Input("SourceBox").Value, "메모", "더블클릭 시 주석 내용만 편집");
