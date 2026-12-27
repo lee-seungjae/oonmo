@@ -49,6 +49,7 @@ internal static class InlineMarkdown
         SuperscriptAndSubscript();
         UnderlineAndHighlight();
         Boundaries();
+        HardBreakFormatting();
         PreserveSource();
         MultilineDestination();
     }
@@ -328,6 +329,57 @@ internal static class InlineMarkdown
         Eq(Markdown.Parse(ticks).Text, ticks, "길이가 모두 다른 백틱 묶음 보존");
         string unmatched = string.Concat(Enumerable.Repeat("_앞 뒤* ", 5000));
         Eq(Markdown.Parse(unmatched).Text, unmatched, "서로 짝이 없는 긴 강조 기호 열");
+    }
+
+    private static void HardBreakFormatting()
+    {
+        foreach (var (mark, marker, tag) in new[] { (Bold, "**", "strong"), (Italic, "_", "em"), (Strike, "~~", "del") })
+        {
+            foreach (var (start, end, expected) in new[]
+            {
+                (0, 4, $"{marker}hell{marker}  \no"),
+                (0, 5, $"{marker}hell{marker}  \no"),
+                (4, 6, $"hell  \n{marker}o{marker}"),
+                (4, 5, "hell  \no"),
+                (0, 6, $"{marker}hell  \no{marker}")
+            })
+            {
+                var editor = new Editor(Markdown.Read(""));
+                editor.Insert("hello");
+                editor.Move(4);
+                editor.Enter(lineBreak: true);
+                editor.Select(start, end);
+                editor.Toggle(mark);
+                string label = $"{mark} 강제 개행 선택 {start}..{end}";
+                string saved = Markdown.Write(editor.Doc);
+                Eq(saved, expected, label);
+                var read = Markdown.ReadFile(saved);
+                Eq(read.Text, "hell\no", $"{label} 본문 복원");
+                var styles = read.Blocks.Single().Content.Styles;
+                Eq(styles[0].Marks, start == 0 ? mark : Plain, $"{label} 앞줄");
+                Eq(styles[4].Marks, start == 0 && end == 6 ? mark : Plain, $"{label} 개행");
+                Eq(styles[5].Marks, end == 6 ? mark : Plain, $"{label} 뒷줄");
+            }
+
+            var korean = new Editor(Markdown.ReadFile("가  \n나+로"));
+            korean.Select(0, 4);
+            korean.Toggle(mark);
+            Eq(Markdown.Write(korean.Doc), $"<{tag}>가<br>나+</{tag}>로", $"{mark} 구두점과 붙은 여러 줄 서식");
+            Reopen(korean, $"{mark} 구두점과 붙은 여러 줄 서식");
+        }
+
+        var nested = new Editor(Markdown.ReadFile("> - **앞  \r\n>   뒤**"));
+        nested.Select(0, 2);
+        nested.Toggle(Italic);
+        Eq(Markdown.Write(nested.Doc), "> - **_앞_  \r\n>   뒤**", "인용 목록에서 개행을 감싼 바깥 굵게와 줄 끝 형식 유지");
+
+        const string link = "[안내](link.md\r\n \"첫 줄\r\n둘째 줄\")";
+        var pasted = new Editor(Markdown.Read(""));
+        pasted.Paste($"가 {link}  \r\n나+로");
+        pasted.Select(0, pasted.Doc.Text.Length - 1);
+        pasted.Toggle(Bold);
+        Eq(Markdown.Write(pasted.Doc), $"<strong>가 {link}<br>나+</strong>로", "HTML 서식 안에서 본문 개행만 변환");
+        Reopen(pasted, "여러 줄 링크 제목과 강제 개행을 붙여넣고 굵게 적용");
     }
 
     private static void PreserveSource()

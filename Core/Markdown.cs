@@ -1381,21 +1381,23 @@ public static partial class Markdown
         return longest;
     }
 
-    // 굵게와 기울임의 가장자리 공백만 기호 바깥에 둔다. 취소선과 코드의 범위는 유지한다.
+    // 공백은 굵게·기울임 양 끝에서 제외한다. 강제 개행에는 양쪽에 공통인 굵게·기울임·취소선만 남긴다.
     private static Rich TrimMarkEdges(Rich rich)
     {
-        if (!rich.Text.Contains(' ')) return rich;
+        if (!rich.Text.AsSpan().ContainsAny(' ', '\n')) return rich;
         var styles = rich.Styles.ToBuilder();
         for (int i = 0; i < rich.Length; i++)
         {
-            if (rich.Text[i] != ' ') continue;
+            char c = rich.Text[i];
+            if (c is not (' ' or '\n')) continue;
             int start = i;
-            while (i + 1 < rich.Length && rich.Text[i + 1] == ' ') i++;
+            while (i + 1 < rich.Length && rich.Text[i + 1] == c) i++;
             var shared = start == 0 || i + 1 == rich.Length ? Mark.Plain :
                 styles[start - 1].Marks & styles[i + 1].Marks;
+            var trim = c == '\n' ? Mark.Bold | Mark.Italic | Mark.Strike : Mark.Bold | Mark.Italic;
             for (int j = start; j <= i; j++)
                 if (!styles[j].Has(Mark.Code))
-                    styles[j] = styles[j] with { Marks = styles[j].Marks & (shared | ~(Mark.Bold | Mark.Italic)) };
+                    styles[j] = styles[j] with { Marks = styles[j].Marks & (shared | ~trim) };
         }
         return rich with { Styles = styles.ToImmutable() };
     }
@@ -1423,7 +1425,8 @@ public static partial class Markdown
 
     // 서식이 교차하면 같은 서식도 여러 쌍으로 나뉜다. 각 쌍의 실제 이웃을 보고
     // 공백이나 구두점 때문에 마크다운 기호가 문자로 남는 경계만 바꾼다.
-    private static void ResolveMarkers(List<string> parts, int open, int close, HashSet<int>? switches)
+    private static void ResolveMarkers(List<string> parts, int open, int close, HashSet<int>? switches,
+        HashSet<int>? breakParts)
     {
         string marker = parts[open];
         if (marker == "[" || marker.StartsWith('<')) return;
@@ -1454,6 +1457,10 @@ public static partial class Markdown
         string tag = marker switch { "**" => "strong", "_" => "em", _ => "del" };
         parts[open] = $"<{tag}>";
         parts[close] = $"</{tag}>";
+        // HTML 서식은 한 줄 안에서만 인식한다. 링크 제목 등의 원문 개행은 그대로 둔다.
+        if (breakParts != null)
+            for (int i = open + 1; i < close; i++)
+                if (breakParts.Contains(i)) parts[i] = parts[i].Replace("\n", "<br>");
     }
 
     // 주소 뒤의 &copy;를 \&copy;로만 쓰면 GitHub가 역슬래시까지 주소로 읽는다.
@@ -1498,6 +1505,7 @@ public static partial class Markdown
         var parts = new List<string>();
         var openings = new Stack<int>();
         HashSet<int>? switches = null;
+        HashSet<int>? breakParts = null;
         var pairs = new List<(int Open, int Close)>();
         var active = new List<(string Open, string Close)>();
         void Update(List<(string Open, string Close)> next, bool newKey = false)
@@ -1620,6 +1628,7 @@ public static partial class Markdown
             }
             else
             {
+                if (multiline && s.Contains('\n')) (breakParts ??= []).Add(parts.Count);
                 for (int i = 0; i < s.Length; i++)
                 {
                     char c = s[i];
@@ -1682,7 +1691,7 @@ public static partial class Markdown
             parts.Add(output.ToString());
         }
         Update([]);
-        foreach (var (open, close) in pairs) ResolveMarkers(parts, open, close, switches);
+        foreach (var (open, close) in pairs) ResolveMarkers(parts, open, close, switches, breakParts);
         // [가]와 [나] 사이 공백을 지우면 [가][나]는 하나의 다른 링크가 된다.
         // 이 경계에서만 앞쪽 단축형을 [가][]로 써서 두 대상과 문구를 지킨다.
         if (shortcuts != null)
