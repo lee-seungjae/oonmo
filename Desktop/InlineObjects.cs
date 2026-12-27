@@ -61,7 +61,7 @@ public sealed partial class EditorSurface
         return row.Start + row.ObjectAt(point);
     }
 
-    private void DrawObjects(Row row)
+    private void DrawObjects(Row row, bool selectedTable)
     {
         foreach (var (run, bounds) in row.Entry.Objects)
         {
@@ -90,18 +90,22 @@ public sealed partial class EditorSurface
             if (ink.Label?.Formula is { } tex)
             {
                 LoadFormula(tex, false, slot);
-                if (selected) Fill(rect, SelectionColor);
                 if (slot.Formula is { } math)
                 {
                     float top = math.Inline(rect.Width, SizeFor(row.Block)).Top;
                     var size = math.Fit(rect.Width - 4, SizeFor(row.Block));
-                    math.Svg.Draw(dc, new Rect(rect.X + 2, rect.Y + top, size.Width, size.Height));
+                    var glyphs = new Rect(rect.X + 2, rect.Y + top, size.Width, size.Height);
+                    // 글자에 테두리가 닿지 않게 그릴 때만 위아래 여백을 확보한다.
+                    rect = new Rect(rect.X, glyphs.Top - 2, rect.Width, glyphs.Height + 4);
+                    if (selectedTable) Round(rect, 4, row.StripeRow ? MutedFill : Paper);
+                    math.Svg.Draw(dc, glyphs);
                 }
                 else using (Clip(rect))
                 {
-                    if (!selected) Round(rect, 4, LabelFill);
+                    Round(rect, 4, LabelFill);
                     Label(slot.Error == null ? "수식" : "수식 오류", rect.Left + 6, rect.Center.Y, 13, CodeInk);
                 }
+                if (selected) SelectionBorder(rect, 4);
                 continue;
             }
             var image = ink.Image!;
@@ -127,8 +131,8 @@ public sealed partial class EditorSurface
                 }
             }
             else dc.DrawImage(slot.Image, rect);
-            if (selected || slot.Image == null)
-                dc.StrokeRoundRect(new(rect, 4), selected ? Accent : Border, new(selected ? 2 : 1));
+            if (selected) SelectionBorder(rect, 4);
+            else if (slot.Image == null) dc.StrokeRoundRect(new(rect, 4), Border, new(1));
             if (ink.Link != null) Line(rect.Left, rect.Bottom + 1, rect.Right, rect.Bottom + 1, Accent);
         }
     }

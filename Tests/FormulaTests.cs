@@ -202,6 +202,81 @@ internal static class FormulaTests
         public void Dispose() { }
     }
 
+    private static void CheckSelection(MainWindow window, Action<string> save)
+    {
+        var doc = Markdown.Read("두 식 $a^2 + b^2$와 $x_1 + y_2$를 비교합니다.\n\n$$x+y=1$$\n\n" +
+            "```mermaid\n```\n\n![직선](line.svg)\n\n| 항목 | 수식 |\n| --- | --- |\n| 제곱합 | $a^2 + b^2$ |\n| 합 | $x_1 + y_2$ |");
+        const string svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" width="180" height="96" viewBox="0 0 180 96">
+              <rect width="180" height="96" fill="#f6f8fa"/>
+              <path d="M38 8V86M10 72H170" stroke="#59636e"/>
+              <path d="M18 10L158 84" stroke="#0969da" stroke-width="2"/>
+            </svg>
+            """;
+        var image = doc.Blocks[3].Content.OnlyImage! with { Data = [.. Encoding.UTF8.GetBytes(svg)] };
+        window.Model.Edit(() => window.Model.SetDocument(null, doc.Change(3, 1, doc.Blocks[3].WithImage(0, image))));
+        PumpUi();
+        var surface = window.Surface;
+        var editor = surface.Editor;
+        int first = editor.Doc.Text.IndexOf('\uFFFC');
+        int second = editor.Doc.Text.IndexOf('\uFFFC', first + 1);
+        int display = editor.Doc.Start(1);
+        int cell = editor.Doc.Text.LastIndexOf('\uFFFC');
+        WaitForUi(() => surface.GetTextBounds(first, 1).Width > 42 && surface.GetTextBounds(second, 1).Width > 42 &&
+            surface.GetBlockBounds(1).Height != 62 && surface.GetTextBounds(editor.Doc.Start(3), 1).Width == 180);
+        Rect[] Bounds() => [surface.GetTextBounds(first, 1), surface.GetTextBounds(second, 1),
+            surface.GetBlockBounds(1), surface.GetBlockBounds(2), surface.GetTextBounds(editor.Doc.Start(3), 1),
+            surface.GetTextBounds(cell, 1)];
+        var original = Bounds();
+        var accent = Color.FromRgb(0x12, 0x76, 0x69);
+        var fill = Color.FromRgb(0xBC, 0xE6, 0xDA);
+        bool Contains(Bitmap frame, Rect box, Color color)
+        {
+            var origin = ToWindow(surface, box.TopLeft);
+            double scale = window.Native.RenderScale;
+            // 한글 가로획이 가운데 한 줄을 모두 덮을 수 있어 안쪽 여러 줄을 검사한다.
+            int left = (int)Math.Ceiling(origin.X * scale);
+            int right = (int)Math.Floor((origin.X + box.Width) * scale);
+            int top = (int)Math.Ceiling((origin.Y + box.Height * 0.25f) * scale);
+            int bottom = (int)Math.Floor((origin.Y + box.Height * 0.75f) * scale);
+            for (int y = top; y < bottom; y++)
+                for (int x = left; x < right; x++)
+                    if (frame.GetPixel(x, y) == color) return true;
+            return false;
+        }
+
+        void Check(string name, params int[] selected)
+        {
+            using var frame = window.Capture();
+            Eq(Bounds().SequenceEqual(original), true, name + " 수식 크기와 문단 위치 유지");
+            for (int i = 0; i < original.Length; i++)
+            {
+                var box = original[i];
+                Eq(Contains(frame, box, fill), false, name + " 배경 유지 " + i);
+                // 빈 Mermaid 블록의 안내 문구도 청록색이라 왼쪽 테두리만 확인한다.
+                var edge = new Rect(box.Left - 1, box.Top, 2, box.Height);
+                Eq(Contains(frame, edge, accent), selected.Contains(i), name + " 개체 테두리 " + i);
+            }
+            foreach (int at in new[] { first - 1, second - 2, second - 1, second + 1 })
+                Eq(Contains(frame, surface.GetTextBounds(at, 1), fill), editor.Start <= at && at < editor.End,
+                    $"{name} 수식 주변 {at} 위치의 글자 선택");
+        }
+
+        editor.Select(first, first + 1);
+        Check("인라인 수식만 선택", 0);
+        editor.Select(second - 2, second + 2);
+        save("partial");
+        Check("두 번째 수식과 양옆 글자 선택", 1);
+        editor.Select(display, display + editor.Doc.Blocks[1].Length);
+        Check("독립 수식만 선택", 2);
+        editor.Select(editor.Doc.Text.Length, 0);
+        Check("문장과 여러 블록 역방향 선택", 0, 1, 2, 3, 4, 5);
+        save("selection");
+        editor.Move(0);
+        Check("선택 해제");
+        save("unselected");
+    }
+
     public static void Window(DesktopApplicationLifetime lifetime)
     {
         var window = new MainWindow();
@@ -386,6 +461,7 @@ internal static class FormulaTests
         Eq(surface.Editor.Current.IsMath, true, "슬래시 메뉴로 독립 수식 삽입");
         surface.Editor.Undo();
         Eq(surface.Editor.Doc.Text, "", "한 번에 슬래시 명령까지 취소");
+        CheckSelection(window, name => Save(window, name));
         window.Close();
         WaitForUi(() => window.Window.IsClosed);
     }

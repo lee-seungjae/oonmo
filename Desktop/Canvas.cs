@@ -13,6 +13,7 @@ public sealed partial class EditorSurface
     private DrawingContext dc = null!;
     private void Fill(Rect rect, Color color) => dc.FillRect(rect, color);
     private void Round(Rect box, float radius, Color color) => dc.FillRoundRect(new(box, radius), color);
+    private void SelectionBorder(Rect box, float radius) => dc.StrokeRoundRect(new(box, radius), Accent, new(2));
     private void Line(float x1, float y1, float x2, float y2, Color color, float width = 1) =>
         dc.DrawLine(new(x1, y1), new(x2, y2), color, new(width));
     private void Bullet(float x, float y, int depth)
@@ -199,7 +200,17 @@ public sealed partial class EditorSurface
         }
         if (Editor.HasSelection && !selectedTable)
         {
-            foreach (var box in r.Boxes(Editor.Start, Editor.End)) Fill(box, SelectionColor);
+            // 글자는 기존 줄 배치대로 칠하고 인라인 수식 한 글자만 건너뛴다.
+            int from = Editor.Start;
+            foreach (var (run, _) in r.Entry.Objects)
+            {
+                int at = r.Start + run.Offset;
+                if (at >= Editor.End) break;
+                if (at < from || b.Content.Styles[run.Offset].Label?.Formula == null) continue;
+                foreach (var box in r.Boxes(from, at)) Fill(box, SelectionColor);
+                from = at + 1;
+            }
+            foreach (var box in r.Boxes(from, Editor.End)) Fill(box, SelectionColor);
             if (Editor.Start <= r.Start + b.Length && Editor.End > r.Start + b.Length)
             {
                 var last = r.Caret(r.Start + b.Length);
@@ -207,7 +218,7 @@ public sealed partial class EditorSurface
             }
         }
         r.Layout.Paint(dc, new Point(x, y));
-        DrawObjects(r);
+        DrawObjects(r, selectedTable);
         if (Editor.Composition is { } c)
             foreach (var box in r.Boxes(c.Start, c.End)) Line(box.Left, box.Bottom - 2, box.Right, box.Bottom - 2, Accent);
     }

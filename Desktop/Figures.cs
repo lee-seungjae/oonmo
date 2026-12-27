@@ -318,7 +318,6 @@ public sealed partial class EditorSurface
         if (b.IsMath)
         {
             if (!empty) LoadFormula(b.Text, true, slot);
-            if (selected) Round(rect, 5, SelectionColor);
             if (slot.Formula is { } math)
             {
                 var size = math.Fit(rect.Width);
@@ -333,6 +332,7 @@ public sealed partial class EditorSurface
                 }
                 else Label(empty ? "빈 수식  ·  더블클릭하여 편집" : "수식 조판 중…", rect.Left + 12, rect.Center.Y, 14, Accent);
             }
+            if (selected) SelectionBorder(rect, 5);
             return;
         }
         if (!empty && slot.Pending == null && slot.Image == null && slot.Error == null) LoadFigure(b, slot);
@@ -351,6 +351,7 @@ public sealed partial class EditorSurface
                     rect.X + 16, rect.Center.Y, 14, Accent);
             }
         }
-        dc.StrokeRoundRect(new(rect, 5), selected ? Accent : Border, new(selected ? 2 : 1));
+        if (selected) SelectionBorder(rect, 5);
+        else dc.StrokeRoundRect(new(rect, 5), Border, new(1));
     }
 }
