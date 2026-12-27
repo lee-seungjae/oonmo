@@ -52,14 +52,43 @@ internal static class SlashMenuTests
         foreach (var (query, kind) in new[]
         {
             ("H2", Kind.H2), ("heading6", Kind.H6), ("글머리", Kind.Bullet), ("번호", Kind.Number),
-            ("todo", Kind.Task), ("인용", Kind.Quote), ("code", Kind.Code)
+            ("todo", Kind.Task), ("인용", Kind.Quote), ("code", Kind.Code),
+            ("#", Kind.H1), ("##", Kind.H2), ("######", Kind.H6), ("-", Kind.Bullet), ("1.", Kind.Number),
+            ("[]", Kind.Task), ("[ ]", Kind.Task), (">", Kind.Quote), ("```", Kind.Code)
         })
         {
             editor = Open("내용");
-            w.TextInput("/" + query);
+            foreach (char c in "/" + query) w.TextInput(c.ToString());
             Key(PhysicalKey.Enter);
             Eq((editor.Current.Kind, editor.Current.Text), (kind, "내용"), query + " 선택 후 기존 내용 유지");
         }
+
+        editor = Open("아래");
+        w.TextInput("/");
+        w.TextInput("-");
+        Eq((w.Get("SlashBullet").HasClass("linked"), w.Visible("SlashRule")), (true, true), "글머리 목록과 구분선을 함께 표시");
+        w.TextInput("-");
+        w.TextInput("-");
+        Eq((w.Visible("SlashBullet"), w.Get("SlashRule").HasClass("linked")), (false, true), "하이픈 세 개로 구분선만 검색");
+        Key(PhysicalKey.Enter);
+        Eq((editor.Doc.Blocks[0].Kind, editor.Doc.Blocks[1].Text), (Kind.Rule, "아래"), "단축 문법으로 구분선 삽입");
+        model.Undo();
+        Eq((editor.Doc.Text, editor.CanUndo), ("아래", false), "기호 검색과 삽입을 한 번에 취소");
+
+        editor = Open();
+        w.TextInput("/");
+        w.TextInput("$");
+        Eq((w.Get("SlashMenu").FirstChild!.Id, w.Get("SlashInlineMath").HasClass("linked"), w.Visible("SlashDisplayMath")),
+            ("SlashInlineMath", true, true), "달러 하나는 정확히 일치하는 인라인 수식을 먼저 표시하고 선택");
+        w.TextInput("$");
+        Eq((w.Visible("SlashInlineMath"), w.Get("SlashDisplayMath").HasClass("linked")), (false, true), "달러 두 개는 독립 수식만 표시");
+        Key(PhysicalKey.Escape);
+        Eq(editor.Doc.Text, "/$$", "기호 검색을 취소하면 입력한 글자 유지");
+
+        editor = Open();
+        w.TextInput("/.");
+        Eq((Visible(), editor.Doc.Text), (false, "/."), "번호 목록의 마침표만으로는 검색하지 않음");
+
         const string siblings = "  - 가\n  - 나\n  - 다";
         editor = Open(siblings);
         w.TextInput("/체크리스트");

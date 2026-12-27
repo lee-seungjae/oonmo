@@ -5,9 +5,12 @@ internal sealed partial class MainWindow
     private sealed record SlashItem(string Id, string Title, string Shortcut, string Aliases, Kind? Style = null,
         AlertStyle? Alert = null)
     {
+        public string CompactShortcut { get; } = Shortcut.Replace(" ", "");
+
         public bool Matches(string query) =>
             Title.Replace(" ", "").Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            Aliases.Contains(query, StringComparison.OrdinalIgnoreCase);
+            Aliases.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            CompactShortcut.StartsWith(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly SlashItem AlertGroup = new("Alerts", "알림", "", "");
@@ -75,7 +78,10 @@ internal sealed partial class MainWindow
             not null => editor.CanFormatBlock && editor.Current.Kind != item.Style,
             // 메뉴가 열리는 위치에서는 표도 삽입할 수 있다. '표'를 조합하는 중에도 항목을 유지한다.
             null => true
-        })).ToArray();
+        }))
+        // /$에서는 인라인 수식을 먼저 보여 주되, /수식이나 빈 검색은 기존 순서를 유지한다.
+        .OrderByDescending(item => query.Length != 0 && item.CompactShortcut.Equals(query, StringComparison.OrdinalIgnoreCase))
+        .ToArray();
         // '제목'을 입력하는 중간의 '제모'처럼 아직 완성되지 않은 글자로 메뉴를 닫지 않는다.
         if (matches.Length == 0)
         {
