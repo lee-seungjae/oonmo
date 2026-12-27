@@ -62,6 +62,29 @@ static class Formatting
 
         Breaks();
         Tasks();
+        MixedSelection();
+    }
+
+    private static void MixedSelection()
+    {
+        var editor = new Editor(Markdown.ReadFile($"[**가**]({Url})![그림](a.png)\n\n*나*"));
+        editor.Select(editor.Doc.Text.Length, 0);
+        editor.Toggle(Mark.Bold);
+        var blocks = editor.Doc.Blocks;
+        Eq(blocks[0].Content.Styles[0].Link, Url, "혼합 선택에서 기존 링크 유지");
+        Eq(blocks[0].Content.Styles[1].Marks, Mark.Plain, "이미지는 글자 서식에서 제외");
+        Eq(blocks[1].Content.Styles[0].Marks, Mark.Bold | Mark.Italic, "뒤 문단의 기울임 위에 굵게 추가");
+        editor.Toggle(Mark.Bold);
+        Eq(editor.Doc.Blocks[0].Content.Styles[0].Marks, Mark.Plain, "이미지가 있어도 공통 굵게 해제");
+        Eq(editor.Doc.Blocks[1].Content.Styles[0].Marks, Mark.Italic, "굵게 해제 후 기울임 유지");
+
+        var replace = new Editor(Markdown.ReadFile("**가**나"));
+        replace.Select(0, 1);
+        Eq(replace.IsMarkActive(Mark.Bold), true, "선택 바깥의 평문은 굵기 판정에서 제외");
+        replace.Select(0, 2);
+        Eq(replace.IsMarkActive(Mark.Bold), false, "평문까지 선택을 넓히면 굵게 표시 해제");
+        replace.Insert("새");
+        Eq(Markdown.Write(replace.Doc), "**새**", "선택을 덮어쓰면 기존처럼 첫 글자의 서식으로 입력");
     }
 
     private static void Breaks()
@@ -146,6 +169,36 @@ static class Formatting
     public static void Window(MainWindow window, Action<string> open,
         Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
     {
+        foreach (var (source, button, shortcut, extra, mark) in new[]
+        {
+            ("**가**나", "BoldButton", PhysicalKey.KeyB, KeyModifiers.None, Mark.Bold),
+            ("가**나**", "BoldButton", PhysicalKey.KeyB, KeyModifiers.None, Mark.Bold),
+            ("*가*나", "ItalicButton", PhysicalKey.KeyI, KeyModifiers.None, Mark.Italic),
+            ("<ins>가</ins>나", "UnderlineButton", PhysicalKey.KeyU, KeyModifiers.None, Mark.Underline),
+            ("~~가~~나", "StrikeButton", PhysicalKey.KeyX, KeyModifiers.Shift, Mark.Strike),
+            ("<mark>가</mark>나", "HighlightButton", PhysicalKey.KeyH, KeyModifiers.Shift, Mark.Highlight),
+            ("`가`나", "CodeButton", PhysicalKey.KeyE, KeyModifiers.None, Mark.Code)
+        })
+        {
+            open(source);
+            key(PhysicalKey.KeyA, ctrl);
+            bool Active() => window.Get(button).HasClass("linked");
+            Eq(Active(), false, $"혼합 선택에서 {mark} 버튼 꺼짐");
+            key(shortcut, ctrl | extra);
+            Eq(window.Surface.Editor.Current.Content.Styles.All(s => s.Has(mark)), true, $"단축키로 전체에 {mark} 적용");
+            Eq(Active(), true, $"전체에 적용된 {mark} 버튼 켜짐");
+            window.Click(button);
+            Eq(Markdown.Write(window.Surface.Editor.Doc), "가나", $"도구 모음으로 전체의 {mark} 해제");
+            key(PhysicalKey.KeyZ, ctrl);
+            Eq(Active(), true, $"실행 취소로 {mark} 버튼 복원");
+        }
+
+        open("~~~\n코드\n~~~\n\n**본문**");
+        key(PhysicalKey.KeyA, ctrl);
+        Eq(window.Get("BoldButton").HasClass("linked"), true, "코드 블록을 빼고 본문의 굵기 표시");
+        key(PhysicalKey.KeyB, ctrl);
+        Eq(Markdown.Write(window.Surface.Editor.Doc), "~~~\n코드\n~~~\n\n본문", "코드 블록 뒤의 굵게 해제");
+
         UnderlineAndHighlight(window, open, key, ctrl);
         open($"앞[**가나**]({Url})뒤");
         var editor = window.Surface.Editor;

@@ -141,12 +141,12 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
     public bool CanEditLink => Editor.CanEditLink;
     public string? LinkAction => Editor.CurrentLink != null ? "링크 편집" :
         Editor.HasSelection && CanEditLink ? "링크 적용" : null;
-    public bool Bold => Editor.Style.Has(Mark.Bold);
-    public bool Italic => Editor.Style.Has(Mark.Italic);
-    public bool Underline => Editor.Style.Has(Mark.Underline);
-    public bool Strike => Editor.Style.Has(Mark.Strike);
-    public bool Highlight => Editor.Style.Has(Mark.Highlight);
-    public bool InlineCode => Editor.Style.Has(Mark.Code);
+    public bool Bold => Editor.IsMarkActive(Mark.Bold);
+    public bool Italic => Editor.IsMarkActive(Mark.Italic);
+    public bool Underline => Editor.IsMarkActive(Mark.Underline);
+    public bool Strike => Editor.IsMarkActive(Mark.Strike);
+    public bool Highlight => Editor.IsMarkActive(Mark.Highlight);
+    public bool InlineCode => Editor.IsMarkActive(Mark.Code);
     public bool InTable => Editor.Current.Cell != null;
     public bool InSummary => Editor.Current.Kind == Kind.Summary;
     public bool CanUseTable => InTable || Editor.CanInsertTable;

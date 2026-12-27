@@ -35,6 +35,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         {
             var before = field;
             field = value;
+            selectionMarks = null;
             PublishChange(before);
         }
     } = new(initial, 0, 0);
@@ -1347,7 +1348,7 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     }
 
     public bool CanFormatInline => !SourceMode &&
-        (HasSelection ? FormattableRanges().Any() : Current.Kind is not (Kind.Code or Kind.Definition or Kind.Summary));
+        (HasSelection ? SelectionMarks.Any : Current.Kind is not (Kind.Code or Kind.Definition or Kind.Summary));
 
     // 체크박스가 시작하는 문단에는 블록 서식을 저장할 수 없다. 같은 항목의 후속 문단은 허용한다.
     public bool CanFormatBlock
@@ -1494,10 +1495,33 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
         }
     }
 
+    // 같은 편집 상태에서 도구 모음과 단축키가 한 번 계산한 공통 서식을 공유한다.
+    private (bool Any, Mark Common)? selectionMarks;
+    private (bool Any, Mark Common) SelectionMarks => selectionMarks ??= GetSelectionMarks();
+
+    private (bool Any, Mark Common) GetSelectionMarks()
+    {
+        Mark? common = null;
+        foreach (var (i, from, to) in FormattableRanges())
+        {
+            foreach (ref readonly var ink in Doc.Blocks[i].Content.Styles.AsSpan(from, to - from))
+            {
+                if (ink.IsObject) continue;
+                common = common is { } marks ? marks & ink.Marks : ink.Marks;
+                if (common == Mark.Plain) return (true, Mark.Plain);
+            }
+        }
+        return (common.HasValue, common.GetValueOrDefault());
+    }
+
+    // 선택을 덮어쓸 때는 기존처럼 Style에서 첫 글자의 입력 서식을 가져온다.
+    public bool IsMarkActive(Mark mark) => HasSelection && Composition == null
+        ? SelectionMarks.Common.HasFlag(mark) : Style.Has(mark);
+
     public void Toggle(Mark mark)
     {
         if (!CanFormatInline) return;
-        bool on = !Style.Has(mark);
+        bool on = !IsMarkActive(mark);
         if (!HasSelection)
         {
             Snapshot = Snapshot with { Pending = Snapshot.Pending.Set(mark, on) };
