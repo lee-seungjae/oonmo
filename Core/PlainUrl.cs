@@ -230,7 +230,10 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
             else if (!TrailingPunctuation(c)) break;
             end--;
         }
-        if (literalEnd <= start + prefix || !HasDomain(text, www ? start : start + prefix, end)) return null;
+        // www. 바로 뒤에서 서식이 바뀌면 접두사만 남은 구간도 저장할 때 자동 링크를 막아야 한다.
+        bool splitByStyle = !source && literalEnd == limit && ContinuesAfter(text, limit);
+        if (literalEnd <= start + prefix && !(www && splitByStyle)) return null;
+        if (!HasDomain(text, www ? start : start + prefix, end)) return null;
         string address = text[start..end];
         if (www) address = "http://" + address;
         if (escape) address += "\\";
@@ -240,7 +243,7 @@ public readonly record struct PlainUrl(int Start, int End, string Address)
             LiteralEnd = literalEnd,
             TrailingReference = trailingReference,
             TrailingEscape = escape,
-            SplitByStyle = !source && literalEnd == limit && ContinuesAfter(text, limit)
+            SplitByStyle = splitByStyle
         };
     }
 }

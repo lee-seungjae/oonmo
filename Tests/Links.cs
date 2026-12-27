@@ -241,7 +241,7 @@ static class Links
         {
             "https://example.org/path_(x)", "http://example.org/~user/a*b", Other,
             "https://example.org/_hello_/world", "https://example.org/**bold**/~~del~~/`id`",
-            "https://example.org/q?a[]=1&foo=_bar", "www.example.org/path_(x)",
+            "https://example.org/q?a[]=1&foo=_bar", "www.example.org/path_(x)", "www.**e**xample.org",
             "(https://example.org/dir_(name))", "https://example.org/끝_", "https://example.org/path_name",
             "앞 https://example.org/~one 뒤 www.example.org/_two_/ok 다음"
         })
@@ -279,6 +279,18 @@ static class Links
             var e = Type($"{address} {token}문장{token}");
             Eq(e.Doc.Text, address + " 문장", "주소 안팎에 같은 기호가 있어도 뒤 문장만 변환");
             Eq(e.Current.Content.Styles[^1].Has(mark), true, "주소 뒤의 서식 적용");
+        }
+        // #128. www. 바로 다음 글자에 붙는 서식 기호를 자동 링크가 삼키지 않아야 한다.
+        foreach (var (mark, token) in new[] { (Mark.Bold, "**"), (Mark.Italic, "*"), (Mark.Strike, "~~") })
+        {
+            var editor = Type("www.example.org");
+            editor.Select("www.".Length, "www.e".Length);
+            editor.Toggle(mark);
+            string saved = Markdown.Write(editor.Doc);
+            Eq(saved, $@"www\.{token}e{token}xample.org", $"www. 직후 {mark} 저장 시 자동 링크 방지");
+            var reopened = Markdown.ReadFile(saved).Blocks.Single();
+            Eq(reopened.Text, editor.Doc.Text, $"www. 직후 {mark} 기호가 글자로 나오지 않음");
+            Eq(reopened.Content.Styles.SequenceEqual(editor.Current.Content.Styles), true, $"www. 직후 {mark} 범위 유지");
         }
         foreach (var link in new[] { Address, "www.example.org/jeju" })
         {
@@ -329,7 +341,7 @@ static class Links
             Eq(Markdown.Write(editor.Doc), text + "!", "평문 주소 중간 기호와 역슬래시 보존 " + text);
             Eq(Markdown.ReadFile(Markdown.Write(editor.Doc)).Text, editor.Doc.Text, "재열기 후 주소 유지");
         }
-        foreach (string text in new[] { "Ahttps://example.org", "앞www.example.org", "https://*abc.org",
+        foreach (string text in new[] { "Ahttps://example.org", "www.", "앞www.example.org", "https://*abc.org",
             "https://foo_bar.org", "www.example.o_rg", "https://.org" })
             Eq(PlainUrl.Find(text, 0, text.Length).Any(), false, "경계나 호스트가 잘못된 주소 제외 " + text);
         const string subdomain = "https://foo_bar.example.org/path";
@@ -1325,6 +1337,15 @@ static class Links
         }
 
         launched.Clear();
+        open("www.example.org");
+        surface.Editor.Select("www.".Length, "www.e".Length);
+        Press(PhysicalKey.KeyB, ctrl);
+        open(Markdown.Write(surface.Editor.Doc));
+        Eq(surface.Editor.Doc.Text, "www.example.org", "www. 다음 글자를 굵게 한 뒤 재열기");
+        Eq(surface.Editor.Current.Content.Styles["www.".Length].Has(Mark.Bold), true, "www. 다음 글자의 굵게 유지");
+        Click(At(1, 0.5), ctrl);
+        Eq(launched.Count, 0, "서식으로 나뉜 주소에서 www.만 링크로 열지 않음");
+
         open($"`{plain}` [{plain}]({Address})");
         Click(At(1, 0.5), ctrl);
         Eq(launched.Count, 0, "인라인 코드 안에서는 자동 링크를 만들지 않음");
