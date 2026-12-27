@@ -304,6 +304,31 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
     public DocumentImage? SelectedImage => SelectedObject.Image;
     public MarkdownLabel? SelectedLabel => SelectedObject.Label;
 
+    // 원문 안의 공백은 수식과 도표의 일부다. 선택한 블록 바깥의 공백과 개행만 무시한다.
+    public (int Start, int End)? SelectedFigure
+    {
+        get
+        {
+            if (SourceMode || !HasSelection) return null;
+            var (index, offset) = Doc.Locate(Start);
+            (int, int)? figure = null;
+            int pos = Start - offset;
+            while (pos < End)
+            {
+                var block = Doc.Blocks[index++];
+                int end = pos + block.Length;
+                if (block.IsFigure && Start <= pos && end <= End)
+                {
+                    if (figure != null) return null;
+                    figure = (pos, end);
+                }
+                else if (!Doc.Text.AsSpan(Math.Max(Start, pos)..Math.Min(End, end)).IsWhiteSpace()) return null;
+                pos = end + 1;
+            }
+            return figure;
+        }
+    }
+
     public void EditLabel(string text)
     {
         if (SelectedLabel is not { } old || Composition != null) return;
@@ -1651,9 +1676,12 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             else SetKind(Kind.Body);
             return;
         }
-        if (row.IsFigure)
+        // 일반 Enter로 여러 블록을 선택 교체할 때는 캐럿이 어느 쪽에 있든 아래의 Replace를 쓴다.
+        if (row.IsFigure && (!HasSelection || after || lineBreak))
         {
-            Apply(InsertBesideBlock(Doc, Row, false, [new(Kind.Body, Rich.Plain(""), "")]));
+            var (index, offset) = Doc.Locate(Caret);
+            bool before = !after && !lineBreak && offset < row.Length;
+            Apply(InsertBesideBlock(Doc, index, before, [new(Kind.Body, Rich.Plain(""), "")]));
             return;
         }
         if (after || row.Kind == Kind.Rule)

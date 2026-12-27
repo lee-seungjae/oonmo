@@ -730,6 +730,16 @@ static class Containers
             }
 
             var enter = new Editor(original);
+            enter.Move(original.Start(row));
+            enter.Enter();
+            Eq((enter.Row, enter.Current.Text, enter.Current.Path.SequenceEqual(diagram.Path)), (row, "", true),
+                "도표 앞 Enter로 새 문단에 목록·인용의 시작 경계 전달");
+            Eq(enter.Doc.Blocks[row + 1].Path.SequenceEqual(path), true, "도표는 같은 항목에 유지");
+            enter.Insert("본문");
+            RoundTrip(enter.Doc);
+            enter.Undo();
+            enter.Undo();
+            Eq(enter.Doc, original, "도표 앞 입력과 문단 삽입 취소");
             enter.Move(original.Start(row) + diagram.Length);
             enter.Enter(after: true);
             Eq((enter.Row, enter.Current.Text, enter.Current.Path.SequenceEqual(path)), (row + 1, "", true),

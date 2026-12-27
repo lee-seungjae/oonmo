@@ -272,6 +272,26 @@ internal static class Diagrams
         WaitForUi(() => !window.Model.Busy);
         Eq(editor.Current.Text, Source, "cancel leaves original");
         Eq(editor.CanRedo, true, "cancel preserves redo");
+        editor.Select(start, editor.Doc.Start(2));
+        window.KeyDown(PhysicalKey.Enter);
+        modal = lifetime.Windows.Select(w => w.Content).OfType<DiagramDialog>().Single();
+        Eq(modal.Input("SourceBox").Value?.ReplaceLineEndings("\n"), Source, "뒤 개행을 함께 선택해도 도표만 편집");
+        modal.Close();
+        WaitForUi(() => !window.Model.Busy);
+        foreach (bool before in new[] { true, false })
+        {
+            editor.Move(before ? start : start + Source.Length);
+            window.KeyDown(PhysicalKey.Enter);
+            window.TextInput("입력");
+            Eq(editor.Doc.Blocks[before ? 1 : 2].Text, "입력", "도표 경계에서 Enter 후 바로 입력");
+            Eq(editor.Doc.Blocks[before ? 2 : 1].Text, Source, "도표 원문 유지");
+            editor.Undo();
+            editor.Undo();
+        }
+        editor.Move(start);
+        window.KeyDown(PhysicalKey.Enter, ctrl);
+        Eq((editor.Row, editor.Current.Kind), (2, Kind.Body), "도표 앞에서도 Ctrl+Enter는 도표 뒤에 삽입");
+        editor.Undo();
         window.Model.Blank();
         window.TextInput("/mermaid");
         window.Click("SlashMermaid");

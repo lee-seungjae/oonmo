@@ -215,6 +215,57 @@ internal static class FormulaTests
         Eq(dialog.Input("SourceBox").Value, @"\frac{a}{b} + c^2", "독립 수식 편집");
         dialog.Click("Cancel");
         WaitForUi(() => !window.Model.Busy);
+
+        const string equation = "$$\nx+y=1\n$$";
+        foreach (bool before in new[] { true, false })
+        {
+            Load("");
+            editor = surface.Editor;
+            editor.SetSourceMode(true);
+            editor.Insert(equation);
+            editor.SetSourceMode(false);
+            editor.Move(before ? 0 : editor.Doc.Text.Length);
+            window.KeyDown(PhysicalKey.Enter);
+            Eq(window.Model.Busy, false, "수식 경계에서 편집기를 열지 않음");
+            Eq((editor.Row, editor.Current.Kind, editor.Current.Length), (before ? 0 : 1, Kind.Body, 0), "수식 옆 빈 문단");
+            window.TextInput("본문");
+            Eq(Markdown.Write(editor.Doc), before ? "본문\n\n" + equation : equation + "\n\n본문", "바로 입력해도 수식 원문 유지");
+            editor.Undo();
+            editor.Undo();
+            Eq((editor.Doc.Blocks.Count, editor.Current.IsMath, editor.Caret), (1, true, before ? 0 : editor.Doc.Text.Length),
+                "입력과 Enter를 취소하면 수식과 커서 위치 복구");
+        }
+
+        foreach (bool reverse in new[] { false, true })
+        {
+            Load("앞&nbsp;\n\n" + equation + "\n\n&nbsp;뒤");
+            editor = surface.Editor;
+            int end = editor.Doc.Text.Length - 1;
+            editor.Select(reverse ? end : 1, reverse ? 1 : end);
+            window.KeyDown(PhysicalKey.NumpadEnter);
+            dialog = Modal();
+            Eq(dialog.Input("SourceBox").Value, "x+y=1", "양쪽 공백과 개행을 포함해도 수식만 편집");
+            dialog.Fill("SourceBox", "x=2");
+            dialog.Click("ApplyButton");
+            WaitForUi(() => !window.Model.Busy);
+            Eq(editor.Doc.Text, "앞 \nx=2\n 뒤", "수식 밖 공백과 개행 보존");
+            editor.Undo();
+            Eq(editor.Doc.Text, "앞 \nx+y=1\n 뒤", "수식 변경 한 번에 취소");
+
+            foreach (var text in new[] { "글\n\n" + equation, equation + "\n\n글", equation + "\n\n$$z$$" })
+            {
+                Load(text);
+                editor = surface.Editor;
+                int length = editor.Doc.Text.Length;
+                editor.Select(reverse ? length : 0, reverse ? 0 : length);
+                window.KeyDown(PhysicalKey.Enter);
+                Eq(window.Model.Busy, false, "다른 글자나 수식이 함께 선택되면 편집기를 열지 않음");
+                Eq(editor.Doc.Text, "\n", "두 방향 모두 선택 범위를 일반 문단 나눔으로 교체");
+                editor.Undo();
+                Eq(Markdown.Write(editor.Doc), text, "범위 교체 한 번에 취소");
+            }
+        }
+
         Load("앞뒤");
         surface.Editor.Move(1);
         window.Click("ParagraphButton");

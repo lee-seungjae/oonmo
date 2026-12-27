@@ -533,7 +533,9 @@ public sealed partial class EditorSurface
             case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.SelectedImage != null:
                 Command(Model.ImageCommand); return;
             case PhysicalKey.F2 when Editor.Current.IsFigure:
-            case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.Current.IsFigure:
+                Command(() => DiagramRequested?.Invoke()); return;
+            case PhysicalKey.Enter or PhysicalKey.NumpadEnter when !ctrl && !shift && Editor.SelectedFigure is { } figure:
+                Editor.Select(figure.Start, figure.End);
                 Command(() => DiagramRequested?.Invoke()); return;
             case PhysicalKey.Enter or PhysicalKey.NumpadEnter: Editor.Enter(after: ctrl, lineBreak: shift); break;
             case PhysicalKey.Tab when !ctrl && Editor.SourceMode:
