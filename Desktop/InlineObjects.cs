@@ -4,6 +4,9 @@ namespace Oonmo;
 
 public sealed partial class EditorSurface
 {
+    // GitHub에서 보이지 않는 주석과 참조 정의를 인라인 코드와 구분한다.
+    private static readonly Color LabelFill = C("586F67"), SelectedLabelFill = C("354F47");
+
     private sealed record ObjectRun(int Offset, FigureSlot? Slot = null, TextLayout? Caption = null);
     private sealed record PlacedObject(ObjectRun Run, Rect Bounds);
 
@@ -29,7 +32,7 @@ public sealed partial class EditorSurface
     {
         var caption = Engine.CreateLayout(label.Caption, new ParagraphStyle
         {
-            TextStyle = new() { FontFamilies = Fonts, FontSize = 13, Color = MutedInk },
+            TextStyle = new() { FontFamilies = Fonts, FontSize = 13, Color = Paper },
             WhiteSpace = WhiteSpace.Pre
         }, 16384);
         float w = Math.Min(width, MathF.Ceiling(caption.Width) + 16);
@@ -55,10 +58,10 @@ public sealed partial class EditorSurface
             bool selected = Editor.Start <= at && at < Editor.End;
             if (run.Caption is { } caption)
             {
-                Round(rect, 5, selected ? SelectionColor : InlineLayout.Background);
+                Round(rect, 5, selected ? SelectedLabelFill : LabelFill);
                 using (Clip(rect))
                     caption.Paint(dc, new Point(rect.X + 8, MathF.Round(rect.Center.Y - caption.Height / 2)));
-                if (selected) dc.StrokeRoundRect(new(rect, 5), Accent, new(1));
+                if (selected) dc.StrokeRoundRect(new(rect, 5), SelectionColor, new(2));
                 continue;
             }
             var slot = run.Slot!;

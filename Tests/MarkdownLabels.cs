@@ -120,6 +120,23 @@ static class MarkdownLabels
         var editor = surface.Editor;
         editor.Paste("앞<!--메모-->뒤\n\n[문서]: /a");
         PumpUi();
+        void CheckLabel(int at, Color background)
+        {
+            using var frame = window.Capture();
+            var box = surface.GetTextBounds(at, 1);
+            var p = ToWindow(surface, box.TopLeft);
+            float scale = (float)window.Native.RenderScale;
+            Color Pixel(float x, float y) => frame.GetPixel((int)((p.X + x) * scale), (int)((p.Y + y) * scale));
+            Eq(Pixel(4, box.Height / 2), background, "레이블 왼쪽 여백의 배경색");
+            // 가장자리의 흰 종이를 제외하고 글자 획에서 밝은 픽셀을 찾는다.
+            for (int y = 3; y < box.Height - 3; y++)
+                for (int x = 7; x < box.Width - 7; x++)
+                    if (Pixel(x, y) is { R: > 0.9f, G: > 0.9f, B: > 0.9f }) return;
+            throw new Exception("레이블 안에 흰 글자가 보이지 않습니다.");
+        }
+        CheckLabel(1, Color.Parse("#586F67"));
+        CheckLabel(editor.Doc.Start(1), Color.Parse("#586F67"));
+
         void Click(int at)
         {
             var point = surface.Element!.GetBoundingClientRect().TopLeft + surface.GetTextBounds(at, 1).Center;
@@ -134,6 +151,7 @@ static class MarkdownLabels
         }
         Click(1);
         Eq(editor.SelectedLabel?.Caption, "주석", "한 번 클릭하면 주석 선택");
+        CheckLabel(1, Color.Parse("#354F47"));
         Click(1);
         var dialog = Dialog();
         Eq(dialog.Input("SourceBox").Value, "메모", "더블클릭 시 주석 내용만 편집");
