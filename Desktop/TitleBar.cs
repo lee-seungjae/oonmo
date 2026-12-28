@@ -37,7 +37,8 @@ internal sealed partial class MainWindow
         // 전체 경로를 보여 주고, 길면 앞부분을 줄여 파일명이 남게 한다. 미저장 표시는 항상 남긴다.
         var document = pathOpen ? PathField()
             : Box("row grow document-name",
-                Label("DocumentName", ShortenPath(Model.FilePath ?? Model.FileName), "filename ellipsis"));
+                Label("DocumentName", ShortenPath(Model.FilePath ??
+                    (pathError is { Page: true } ? pathText : Model.FileName)), "filename ellipsis"));
         if (Model.Dirty)
             document.Children.Add(new Div { Id = "DirtyMark", Class = "dirty-mark", AriaLabel = "저장하지 않은 변경 사항" });
 

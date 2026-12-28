@@ -21,11 +21,14 @@ internal sealed partial class MainWindow
     {
         CloseSlash();
         if (panel != null) Dismiss();
-        // 이미 열려 있으면 입력한 경로와 오류 페이지를 그대로 두고 다시 선택만 한다.
+        // 이미 열려 있거나 오류 페이지가 떠 있으면 시도한 경로를 그대로 두고 다시 선택만 한다.
         if (!pathOpen)
         {
-            pathText = Model.FilePath ?? "";
-            pathError = null;
+            if (pathError is not { Page: true })
+            {
+                pathText = Model.FilePath ?? "";
+                pathError = null;
+            }
             pathOpen = true;
             Refresh();
         }
@@ -35,7 +38,8 @@ internal sealed partial class MainWindow
     private void ClosePath()
     {
         pathOpen = false;
-        pathError = null;
+        // 오류 페이지는 주소를 고쳐 열거나 다른 파일을 열 때까지 남는다. Esc는 칸만 닫는다.
+        if (pathError is not { Page: true }) pathError = null;
         Refresh();
         Surface.Focus();
     }
@@ -46,7 +50,9 @@ internal sealed partial class MainWindow
         if (!pathOpen) return false;
         if (e.PhysicalKey == PhysicalKey.Escape && e.Modifiers == KeyModifiers.None)
         {
-            ClosePath();
+            // 오류 페이지에서는 시도한 경로가 주소로 남아 있어야 하므로 칸을 닫지 않고 다시 선택한다.
+            if (pathError is { Page: true }) FocusAfterLayout("PathBox", true);
+            else ClosePath();
             return true;
         }
         if (e.PhysicalKey == PhysicalKey.Enter && e.Modifiers == KeyModifiers.None)
@@ -96,7 +102,7 @@ internal sealed partial class MainWindow
                         Label("PathErrorTitle", error.Title, "path-error-title"),
                         Label("PathErrorDetail", error.Detail, "path-error-detail"),
                         Label("PathErrorPath", pathText, "path-error-path"),
-                        Label("PathErrorHint", "위 경로 칸에서 고쳐 Enter를 누르세요. Esc를 누르면 빈 문서로 돌아갑니다.",
+                        Label("PathErrorHint", "위 경로 칸에서 고쳐 Enter를 누르세요.",
                             "path-error-hint")
                     }
                 }

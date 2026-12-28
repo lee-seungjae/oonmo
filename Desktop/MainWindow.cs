@@ -31,6 +31,8 @@ internal sealed partial class MainWindow : WindowView
         Window.Title = Model.WindowTitle;
         Model.PropertyChanged += (_, e) =>
         {
+            // 다른 경로로 파일이 열리면 오류 페이지는 물러난다.
+            if (Model.FilePath != null && pathError is { Page: true }) { pathError = null; pathOpen = false; }
             if (e.PropertyName is null or nameof(Model.FileName) or nameof(Model.Dirty))
             {
                 string title = Model.WindowTitle;
