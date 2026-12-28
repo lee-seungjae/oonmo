@@ -217,6 +217,7 @@ public sealed partial class MainWindowViewModel
             var document = ImageStore.Bind(Markdown.ReadFile(hasBom ? text[1..] : text), target);
             // 읽기와 파싱이 끝나기 전까지 현재 문서와 복구본을 유지한다.
             SetDocument(target, document, hasBom, version);
+            LastFolder.Remember(target.LocalPath);
             if (opening.Anchor is { } heading) RevealHeading(heading);
         }
         finally
@@ -236,7 +237,8 @@ public sealed partial class MainWindowViewModel
     internal void SaveDocument(bool saveAs, bool recreate = false) => Run(async () =>
     {
         string suggestion = saveAs && HasFileWarning ? $"{Path.GetFileNameWithoutExtension(name)} - 사본.md" : name;
-        var target = saveAs || file == null ? await Dialogs.SaveAs(suggestion) : file;
+        bool fromDialog = saveAs || file == null;
+        var target = fromDialog ? await Dialogs.SaveAs(suggestion) : file;
         if (target == null) return;
         bool same = target.LocalPath is { } path && LocalDocument.SamePath(path, file?.LocalPath);
         try
@@ -277,6 +279,7 @@ public sealed partial class MainWindowViewModel
                 await stream.FlushAsync();
             }
             SetFile(target, snapshot, version);
+            if (fromDialog) LastFolder.Remember(target.LocalPath);
             Editor.AcceptSavedDocument(original, snapshot);
             recovery?.Track(Editor, Dirty, name, file?.LocalPath, bom);
             status = skipped.Count switch

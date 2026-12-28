@@ -29,12 +29,15 @@ internal interface IDocumentDialogs
 
 internal sealed class DocumentDialogs(MainWindow owner) : IDocumentDialogs
 {
-    public Task<IReadOnlyList<StorageFile>> PickImages(bool multiple) =>
-        owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
+    public async Task<IReadOnlyList<StorageFile>> PickImages(bool multiple)
+    {
+        using var folder = LastFolder.UseAsCurrentDirectory();
+        return await owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
         {
             Title = multiple ? "이미지 삽입" : "이미지 교체", AllowMultiple = multiple,
             Owner = owner.Host.Window, FileTypes = { FileType("이미지", ImageStore.Patterns) }
         });
+    }
 
     private static FilePickerFileType FileType(string name, string[] patterns)
     {
@@ -45,18 +48,24 @@ internal sealed class DocumentDialogs(MainWindow owner) : IDocumentDialogs
 
     private static readonly FilePickerFileType MarkdownFile = FileType("Markdown", DocumentFile.MarkdownPatterns);
 
-    public async Task<DocumentFile?> Open() =>
-        DocumentFile.From((await owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
+    public async Task<DocumentFile?> Open()
+    {
+        using var folder = LastFolder.UseAsCurrentDirectory();
+        return DocumentFile.From((await owner.Host.Platform.Files!.OpenFilesAsync(new FilePickerOptions
         {
             Title = "열기", Owner = owner.Host.Window, FileTypes = { MarkdownFile }, AllowMultiple = false
         })).FirstOrDefault());
+    }
 
-    public async Task<DocumentFile?> SaveAs(string name) =>
-        DocumentFile.From(await owner.Host.Platform.Files!.SaveFileAsync(new FilePickerOptions
+    public async Task<DocumentFile?> SaveAs(string name)
+    {
+        using var folder = LastFolder.UseAsCurrentDirectory();
+        return DocumentFile.From(await owner.Host.Platform.Files!.SaveFileAsync(new FilePickerOptions
         {
             Title = "저장", DefaultExtension = "md", SuggestedFileName = name,
             Owner = owner.Host.Window, FileTypes = { MarkdownFile }
         }));
+    }
 
     public Task<bool> ConfirmDiscard() => owner.ConfirmDiscard();
 }

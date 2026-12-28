@@ -27,11 +27,38 @@ internal sealed record StartupOptions(bool Software, bool Trace, string[] Paths)
 
 internal static class Program
 {
+    // 실행 파일이 있는 폴더. dotnet 호스트로 실행하면 호스트 폴더가 아니라 앱 폴더를 쓴다.
+    internal static string ExecutableDirectory(string? processPath, string baseDirectory) =>
+        !string.IsNullOrEmpty(processPath) &&
+        !Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase) &&
+        Path.GetDirectoryName(processPath) is { Length: > 0 } directory
+            ? directory
+            : baseDirectory;
+
+    // 작업 폴더를 바꾸지 못해도 앱은 그대로 시작한다.
+    internal static bool TrySetCurrentDirectory(string directory)
+    {
+        try
+        {
+            Directory.SetCurrentDirectory(directory);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static void UseExecutableDirectory() =>
+        TrySetCurrentDirectory(ExecutableDirectory(Environment.ProcessPath, AppContext.BaseDirectory));
+
     [STAThread]
     public static void Main(string[] args)
     {
         if (args is [DiagramWorker.Argument])
         {
+            UseExecutableDirectory();
             DiagramWorker.Run();
             return;
         }
@@ -40,7 +67,10 @@ internal static class Program
         StartupOptions options;
         try
         {
+            // 상대 경로 인자는 실행한 폴더 기준으로 먼저 절대 경로로 바꾼 뒤,
+            // 작업 폴더를 실행 파일이 있는 곳으로 맞춘다.
             options = StartupOptions.Parse(args);
+            UseExecutableDirectory();
             if (!instance.TryAcquire())
             {
                 try
@@ -75,6 +105,7 @@ internal static class Program
             var desktop = (DesktopApplicationLifetime)Lifetime!;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             UiScale.Configure(UiScale.UserPreferencePath());
+            LastFolder.Configure(LastFolder.UserPreferencePath());
             var windows = new DocumentWindows(RemoteImageSource.ForUser, RecoveryStore.UserFolder, options.Trace,
                 WindowSettings.ForUser(desktop.PlatformBackend!.Screens));
             var first = windows.First(options.Paths);
