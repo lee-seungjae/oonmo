@@ -1,6 +1,6 @@
 namespace Oonmo;
 
-internal sealed class FormulaDialog(IDiagramRenderer renderer, string initial, bool display,
+internal sealed partial class FormulaDialog(IDiagramRenderer renderer, string initial, bool display,
     Action<string, FormulaPicture?> apply)
     : WindowView(display ? "독립 수식" : "인라인 수식", 640, display ? 420 : 320, 420, 260)
 {

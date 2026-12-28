@@ -1,6 +1,6 @@
 namespace Oonmo;
 
-internal sealed class LabelDialog(MarkdownLabel label, Action<string> apply)
+internal sealed partial class LabelDialog(MarkdownLabel label, Action<string> apply)
     : WindowView(label.FootnoteId != null ? "각주 참조 편집" : label.IsDefinition ? "참조 정의 편집" : "주석 편집", 560, 320, 400, 240)
 {
     private string text = label.EditText.ReplaceLineEndings("\n");

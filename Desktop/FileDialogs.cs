@@ -1,6 +1,6 @@
 namespace Oonmo;
 
-internal sealed class RelativeLinkDialog(int count) : WindowView("다른 이름으로 저장", 500, 190, 480, 190)
+internal sealed partial class RelativeLinkDialog(int count) : WindowView("다른 이름으로 저장", 500, 190, 480, 190)
 {
     protected override void Opened() => Find("CancelButton")?.Focus();
     protected override Node Build() => new Div
@@ -19,7 +19,7 @@ internal sealed class RelativeLinkDialog(int count) : WindowView("다른 이름�
     };
 }
 
-internal sealed class DiscardDialog() : WindowView("저장하지 않은 변경 사항", 380, 144, 350, 144)
+internal sealed partial class DiscardDialog() : WindowView("저장하지 않은 변경 사항", 380, 144, 350, 144)
 {
     protected override void Opened() => Find("CancelButton")?.Focus();
     protected override Node Build() => new Div
@@ -36,7 +36,7 @@ internal sealed class DiscardDialog() : WindowView("저장하지 않은 변경 �
     };
 }
 
-internal sealed class RecoveryDialog(IReadOnlyList<RecoveryItem> items) : WindowView("문서 복구", 530, 425, 480, 290)
+internal sealed partial class RecoveryDialog(IReadOnlyList<RecoveryItem> items) : WindowView("문서 복구", 530, 425, 480, 290)
 {
     private readonly List<RecoveryItem> drafts = [.. items];
     private int selected;

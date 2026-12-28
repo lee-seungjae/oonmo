@@ -1,6 +1,6 @@
 namespace Oonmo;
 
-internal abstract class WindowView : Component
+internal abstract partial class WindowView : Component
 {
     private static readonly Bitmap AppIcon = LoadIcon();
     protected static readonly ImageSource Logo = ImageSource.FromBitmap(AppIcon);

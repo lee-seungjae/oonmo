@@ -1,6 +1,6 @@
 namespace Oonmo;
 
-internal sealed class DiagramDialog : WindowView
+internal sealed partial class DiagramDialog : WindowView
 {
     private readonly IDiagramRenderer renderer;
     private readonly string initial;

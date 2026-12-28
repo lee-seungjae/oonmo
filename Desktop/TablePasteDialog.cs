@@ -2,7 +2,7 @@ namespace Oonmo;
 
 internal enum TablePasteChoice { Cancel, Text, FirstRowHeader, BlankHeader }
 
-internal sealed class TablePasteDialog(TsvTable table)
+internal sealed partial class TablePasteDialog(TsvTable table)
     : WindowView("붙여넣기", 528, 211 + Math.Min(table.Rows, 5) * 34, 440, 270)
 {
     private bool firstRowHeader = true;
