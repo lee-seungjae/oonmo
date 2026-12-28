@@ -18,7 +18,10 @@ internal static class PathBarTests
         {
             window.Model.OpenFile(DocumentFile.Local(first));
             WaitForUi(() => window.Model.FileName == "첫째.md" && !window.Model.Busy);
-            Eq(window.Get("DocumentName").TextContent, first, "포커스가 없을 때도 전체 경로 표시");
+            Eq(window.Input("PathBox").Value, first, "포커스가 없을 때도 주소창에 전체 경로 표시");
+            window.Click("PathBox");
+            Eq((window.Input("PathBox").Value, window.Input("PathBox").IsFocused), (first, true), "주소창 클릭하면 선택 상태로 편집");
+            window.KeyDown(PhysicalKey.Escape);
             window.Surface.Editor.Select(1, 3);
             PumpUi();
 
@@ -30,7 +33,7 @@ internal static class PathBarTests
             Eq(window.Clipboard.GetTextAsync().GetAwaiter().GetResult(), first, "선택된 경로를 그대로 복사");
 
             window.KeyDown(PhysicalKey.Escape);
-            Eq(window.Visible("PathBox"), false, "Esc로 경로 칸 닫힘");
+            Eq((window.Input("PathBox").Value, window.Input("PathBox").IsFocused), (first, false), "Esc로 편집을 끝내고 현재 경로 표시");
             Eq((window.Surface.IsFocused, window.Surface.Editor.SelectedText), (true, "째 "),
                 "Esc 뒤 편집기 포커스와 선택 유지");
 
@@ -44,13 +47,13 @@ internal static class PathBarTests
             window.Fill("PathBox", "\"" + second + "\"");
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => window.Model.FileName == "둘째.md" && !window.Model.Busy);
-            Eq((window.Surface.Editor.Doc.Text, window.Visible("PathBox")), ("둘째 내용", false),
+            Eq((window.Surface.Editor.Doc.Text, window.Input("PathBox").Value), ("둘째 내용", second),
                 "따옴표 붙은 전체 경로를 고쳐 같은 창에서 열기");
 
             window.KeyDown(PhysicalKey.KeyL, ctrl);
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => window.Model.FileName == "둘째.md" && !window.Model.Busy);
-            Eq((window.Surface.Editor.Doc.Text, window.Visible("PathBox")), ("둘째 내용", false),
+            Eq((window.Surface.Editor.Doc.Text, window.Input("PathBox").Value), ("둘째 내용", second),
                 "현재 파일 경로 그대로 Enter면 다시 읽기");
 
             window.KeyDown(PhysicalKey.KeyL, ctrl);
@@ -96,7 +99,7 @@ internal static class PathBarTests
             window.Fill("PathBox", second);
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy);
-            Eq((window.Model.FileName, window.Visible("PathBox")), ("둘째.md", false),
+            Eq((window.Model.FileName, window.Input("PathBox").Value), ("둘째.md", second),
                 "오류 뒤 경로를 고쳐 다시 열기");
 
             // 저장하지 않은 변경이 있으면 기존 파일 열기와 같은 확인을 거친다.
@@ -113,7 +116,7 @@ internal static class PathBarTests
             files.Discard = true;
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => window.Model.FileName == "첫째.md" && !window.Model.Busy);
-            Eq(window.Visible("PathBox"), false, "저장 확인 뒤 다른 파일 열림");
+            Eq(window.Input("PathBox").Value, first, "저장 확인 뒤 다른 파일 열림");
 
             // 새 문서에서는 빈 칸으로 열려 경로를 입력해 열 수 있다.
             window.Model.Blank();

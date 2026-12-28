@@ -18,27 +18,10 @@ internal sealed partial class MainWindow
         OnClick = _ => action()
     };
 
-    // 상단에서 경로가 쓸 수 있는 너비를 어림해, 넘치면 앞부분을 줄이고 파일명이 있는 뒷부분을 남긴다.
-    private string ShortenPath(string path)
-    {
-        if (!path.Contains('/') && !path.Contains('\\')) return path;
-        double available = Window.ClientSize.Width / UiScale.Current - 610;
-        if (available < 80) available = 80;
-        static double Width(char c) => c is '/' or '\\' ? 5 : c > '\u1100' ? 14 : 7.2;
-        if (path.Sum(Width) <= available) return path;
-        double used = Width('…');
-        int start = path.Length;
-        while (start > 0 && used + Width(path[start - 1]) <= available) used += Width(path[--start]);
-        return "…" + path[start..];
-    }
-
     private Node Header()
     {
-        // 전체 경로를 보여 주고, 길면 앞부분을 줄여 파일명이 남게 한다. 미저장 표시는 항상 남긴다.
-        var document = pathOpen ? PathField()
-            : Box("row grow document-name",
-                Label("DocumentName", ShortenPath(Model.FilePath ??
-                    (pathError is { Page: true } ? pathText : Model.FileName)), "filename ellipsis"));
+        // 경로는 항상 주소창으로 존재한다. 미저장 표시는 항상 남긴다.
+        var document = PathField();
         if (Model.Dirty)
             document.Children.Add(new Div { Id = "DirtyMark", Class = "dirty-mark", AriaLabel = "저장하지 않은 변경 사항" });
 

@@ -38,14 +38,14 @@ internal static class WindowManagement
         Rect Bounds(string id) => window.Get(id).GetBoundingClientRect();
         WindowHitTestKind Region(Point point) => window.Native.NonClientHitTest!(point);
         Eq(window.Native.Decorations, WindowDecorations.ExtendClientArea, "문서 창은 기본 제목 표시줄 없이 열기");
-        Eq(window.Get("DocumentName").TextContent, "제목 없음.md", "새 문서의 파일명");
-        Eq(Region(Bounds("DocumentName").Center), WindowHitTestKind.Caption, "새 문서 파일명으로 창 이동");
+        Eq(window.Input("PathBox").Placeholder, "제목 없음.md", "새 문서의 파일명");
+        Eq(Region(Bounds("PathBox").Center), WindowHitTestKind.Client, "주소창에서는 창 이동 방지");
         Eq(Region(new Point(Bounds("BodyMode").Left - 10, Bounds("BodyMode").Center.Y)),
             WindowHitTestKind.Caption, "상단 빈 공간으로 창 이동");
         window.Resize(560);
         Eq(window.Window.ClientSize.Width, 640f, "문서 창의 최소 너비");
         window.TextInput("새 글");
-        Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("제목 없음.md", true),
+        Eq((window.Input("PathBox").Placeholder, window.Visible("DirtyMark")), ("제목 없음.md", true),
             "새 문서를 편집하면 파일명 옆에 미저장 표시");
         window.Model.Undo();
         PumpUi();
@@ -62,9 +62,9 @@ internal static class WindowManagement
             foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
             {
                 window.SetScale(scale);
-                foreach (string id in new[] { "AppName", "DocumentName", "DirtyMark" })
+                foreach (string id in new[] { "AppName" })
                     Eq(Region(Bounds(id).Center), WindowHitTestKind.Caption, $"{width}px, {scale}배에서 {id}로 창 이동");
-                Eq(Bounds("DocumentName").Right < Bounds("DirtyMark").Left && Bounds("DirtyMark").Right < Bounds("BodyMode").Left,
+                Eq(Bounds("PathBox").Right < Bounds("DirtyMark").Left && Bounds("DirtyMark").Right < Bounds("BodyMode").Left,
                     true, "파일명이 길어도 미저장 표시 노출");
                 foreach (string id in new[] { "BodyMode", "SourceMode", "SearchButton", "NewButton", "OpenButton", "SaveButton" })
                     Eq(Region(Bounds(id).Center), WindowHitTestKind.Client, $"{id}에서 창 이동 방지");
