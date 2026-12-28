@@ -88,6 +88,68 @@ public sealed partial class MainWindowViewModel
 
     internal void OpenFile(DocumentFile target, string? anchor = null) => Run(() => Load(target, anchor));
 
+    // Page가 true면 문서 영역 전체를 오류 페이지로 바꾸고, false면 위쪽 띠로만 알린다.
+    internal sealed record PathOpenError(string Title, string Detail, bool Page);
+
+    // 경로 칸에서 입력한 파일을 이 창에서 연다. 브라우저처럼 주소가 바뀌면 보던 문서는 닫고,
+    // 열기에 실패하면 빈 문서 위에 오류를 보여 준다. done이 false면 칸을 유지한다.
+    internal async Task<(bool Done, PathOpenError? Error, string? Path)> OpenPath(string input)
+    {
+        (bool, PathOpenError?, string?) result = (false, null, null);
+        await RunAsync(async () =>
+        {
+            string text = input.Trim();
+            // 탐색기에서 복사한 경로는 따옴표로 감싸져 있을 수 있다.
+            if (text.Length >= 2 && text[0] == text[^1] && text[0] is '"' or '\'') text = text[1..^1].Trim();
+            if (text.Length == 0) { result = (false, new("파일 경로를 입력하세요.", "열 파일의 경로를 입력하고 Enter를 누르세요.", false), null); return; }
+            text = Environment.ExpandEnvironmentVariables(text);
+            if (text == "~" || text.StartsWith("~/", StringComparison.Ordinal) ||
+                text.StartsWith("~\\", StringComparison.Ordinal))
+                text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text[1..].TrimStart('/', '\\'));
+            // 경로 칸은 전체 경로를 보여 주는 자리라 상대 경로는 받지 않는다.
+            if (!Path.IsPathFullyQualified(text))
+            {
+                result = (false, new("전체 경로를 입력하세요.", "상대 경로는 열 수 없습니다. 드라이브나 루트부터 시작하는 전체 경로를 입력하세요.", false), null);
+                return;
+            }
+            string path;
+            try { path = Path.GetFullPath(text); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                result = (false, new("경로 형식이 올바르지 않습니다.", "경로를 확인하고 다시 입력하세요.", false), null);
+                return;
+            }
+            // 다른 창에서 열어 둔 파일은 그 창으로 이동하고 이 창은 그대로 둔다.
+            if (windows.Find(path) is { } owner && owner.Model != this)
+            {
+                windows.Route(DocumentFile.Local(path), this);
+                result = (true, null, path);
+                return;
+            }
+            if (!await ConfirmDiscard()) { result = (false, null, path); return; }
+            // 주소가 바뀌었으므로 열기 성공 여부와 관계없이 보던 문서는 닫는다.
+            SetDocument(null, Markdown.Read(""));
+            if (Directory.Exists(path)) { result = (false, new("폴더는 열 수 없습니다.", "파일 경로를 입력하세요.", true), path); return; }
+            if (!File.Exists(path)) { result = (false, new("파일을 찾을 수 없습니다.", "경로가 바뀌었거나 파일이 이동·삭제됐을 수 있습니다. 경로를 확인하고 다시 입력하세요.", true), path); return; }
+            if (!DocumentFile.IsMarkdown(path))
+            {
+                result = (false, new("마크다운 파일이 아닙니다.", ".md 또는 .markdown 파일만 열 수 있습니다.", true), path);
+                return;
+            }
+            try
+            {
+                await Load(DocumentFile.Local(path));
+                result = (true, null, path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                InvalidDataException or ArgumentException)
+            {
+                result = (false, new("파일을 열 수 없습니다.", ex.Message, true), path);
+            }
+        });
+        return result;
+    }
+
     internal void RequestHeading(string anchor)
     {
         // 같은 파일을 읽는 중에 다른 제목을 요청하면 마지막으로 클릭한 제목으로 이동한다.

@@ -97,6 +97,7 @@ public sealed partial class MainWindowViewModel : INotifyPropertyChanged, IDispo
         });
     }
     public string FileName => name;
+    internal string? FilePath => file?.LocalPath;
     internal string WindowTitle => $"{name}{(Dirty ? "  •" : "")} — oonmo";
     internal string? StartupWarning { get; set; }
     public string Message => status != "" ? status : recoveryWarning ?? StartupWarning ??

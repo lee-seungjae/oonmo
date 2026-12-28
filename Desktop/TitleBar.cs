@@ -20,8 +20,8 @@ internal sealed partial class MainWindow
 
     private Node Header()
     {
-        // 파일명만 말줄임하고 미저장 표시는 항상 남긴다.
-        var document = Box("row grow document-name", Label("DocumentName", Model.FileName, "filename ellipsis"));
+        // 경로는 항상 주소창으로 존재한다. 미저장 표시는 항상 남긴다.
+        var document = PathField();
         if (Model.Dirty)
             document.Children.Add(new Div { Id = "DirtyMark", Class = "dirty-mark", AriaLabel = "저장하지 않은 변경 사항" });
 

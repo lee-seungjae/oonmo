@@ -205,7 +205,7 @@ RunDesktop((lifetime, window) =>
     window.MouseUp(newButton);
     Eq(workspace.Editor.Doc.Text.Length > 0, true, "cancelled click cannot run on release");
 
-    Eq(window.Get("DocumentName").TextContent, "제주 여행.md", "document name binding");
+    Eq(window.Input("PathBox").Placeholder, "제주 여행.md", "document name binding");
     Eq(window.Get("ParagraphLabel").TextContent, "제목 1", "heading style label");
     Eq(!window.Get("UndoButton").IsDisabled, false, "undo unavailable initially");
     Eq(window.Visible("DocumentScroll"), false, "short document fits without scrolling");
@@ -226,7 +226,7 @@ RunDesktop((lifetime, window) =>
     Eq(workspace.Editor.Current.Kind, Kind.H2, "select heading via menu");
     Eq(window.Get("ParagraphLabel").TextContent, "제목 2", "updated heading label");
     Eq(workspace.IsFocused, true, "focus returns from flyout");
-    Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("제주 여행.md", true), "파일명 옆에 미저장 표시");
+    Eq((window.Input("PathBox").Placeholder, window.Visible("DirtyMark")), ("제주 여행.md", true), "파일명 옆에 미저장 표시");
     Eq(!window.Get("UndoButton").IsDisabled, true, "undo available after style change");
     ClickAt(Center(window.Get("UndoButton")));
     Eq(workspace.Editor.Current.Kind, Kind.H1, "undo action from toolbar");
@@ -297,7 +297,7 @@ RunDesktop((lifetime, window) =>
     files.NextSave = output;
     ClickAt(Center(window.Get("SaveButton")));
     window.MouseMove(InEditor(workspace.GetCaretRect().Center));
-    Eq((window.Get("DocumentName").TextContent, window.Visible("DirtyMark")), ("test.md", false), "저장 후 새 파일명과 저장 상태");
+    Eq((window.Input("PathBox").Placeholder, window.Visible("DirtyMark")), ("test.md", false), "저장 후 새 파일명과 저장 상태");
     Eq(window.Get("StatusLabel").TextContent, "저장 완료", "saved status binding");
     Key(PhysicalKey.KeyS, ctrl);
     Eq(Encoding.UTF8.GetString(output.ReadAllBytes()), "# 한\n\n**본문**", "save file");
@@ -900,6 +900,7 @@ RunDesktop((lifetime, window) =>
     }
 
     UiScaleTests.Window(window, ctrl, lifetime);
+    PathBarTests.Window(window, ctrl, files, lifetime);
     Composition.Run(window, workspace, ime, Open, Key, ctrl);
     // 앞선 검사가 실행 취소로 끝나더라도 저장 확인 창을 검사할 수 있게 변경을 만든다.
     window.Model.Blank();
