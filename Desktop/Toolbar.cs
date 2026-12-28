@@ -197,6 +197,7 @@ internal sealed partial class MainWindow
         Label("StatusLabel", Model.Message, "grow ellipsis"),
         ActionButton("RemoteButton", Model.RemoteImagesLabel, () => OpenPanel("Remote", "RemoteCheck"),
             !Model.Busy, picked: Model.LoadRemoteImages),
+        Label("ZoomLabel", UiScale.Label),
         Label("CharacterCount", Model.Count));
 
     private Node FileWarning() => Box("row warning", Box("grow", Model.FileWarning),

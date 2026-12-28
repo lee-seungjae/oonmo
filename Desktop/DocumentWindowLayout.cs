@@ -9,6 +9,10 @@ internal static class DocumentWindowLayout
     private static Rect Available(Rect work) => OperatingSystem.IsWindows()
         ? new(work.X, work.Y, work.Width - 16, work.Height - 8) : work;
 
+    // 창이 있는 화면의 작업 영역. 화면을 모르면 null이다.
+    internal static Rect? WorkArea(Window window) =>
+        window.CurrentScreen is { } screen ? Available(screen.WorkingArea) : null;
+
     private static Size Fit(Window window, Size size, Rect area)
     {
         if (window.MinWidth > area.Width) window.MinWidth = area.Width;

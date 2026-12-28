@@ -159,6 +159,20 @@ internal sealed partial class MainWindow : WindowView
         {
             Class = "root", OnKeyDownCapture = Shortcut, OnKeyUpCapture = Surface.OnModifierChanged,
             OnPointerMove = Observe,
+            OnWheel = e =>
+            {
+                if (!UiScale.ZoomModifier(e.Modifiers)) return;
+                UiScale.Wheel(e.DeltaY);
+                Handled(e);
+            },
+            OnPinch = e =>
+            {
+                if (e.DeltaScale > 0 && e.DeltaScale != 1)
+                {
+                    UiScale.Set(UiScale.Current * e.DeltaScale);
+                    Handled(e);
+                }
+            },
             OnPointerDownCapture = e =>
             {
                 if (slash != null && Find("SlashMenu")?.IsInclusiveAncestorOf(e.Target!) != true) CloseSlash();
@@ -257,7 +271,12 @@ internal sealed partial class MainWindow : WindowView
                 Surface.ScrollOffset += e.Position.Y < Surface.Bounds.Top + top ? -view : view;
                 e.PreventDefault();
             },
-            OnWheel = e => { Surface.ScrollOffset += e.DeltaY; e.PreventDefault(); }
+            OnWheel = e =>
+            {
+                // 배율 휠은 루트에서 처리하므로 스크롤 막대 위에서도 문서가 스크롤되지 않는다.
+                if (!UiScale.ZoomModifier(e.Modifiers)) Surface.ScrollOffset += e.DeltaY;
+                e.PreventDefault();
+            }
         };
     }
 }

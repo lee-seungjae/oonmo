@@ -25,16 +25,121 @@ internal abstract class WindowView : Component
     protected InputElement? Field(string id) => Find(id) as InputElement;
     protected bool Composing => Root?.Input.TextInputTarget?.CompositionText is { Length: > 0 };
 
+    // 배율 100% 기준의 최소 크기. 실제 최소 크기는 배율에 비례한다.
+    private readonly int baseMinWidth, baseMinHeight;
+
     protected WindowView(string title, int width, int height, int minWidth, int minHeight, bool main = false)
     {
+        baseMinWidth = minWidth;
+        baseMinHeight = minHeight;
+        // 저장된 배율로 시작해도 처음부터 같은 논리 크기로 열린다.
+        double scale = UiScale.Current;
         Window = new(new WindowOptions
         {
-            Title = title, Icon = AppIcon, Size = new(width, height), MinWidth = minWidth, MinHeight = minHeight,
+            Title = title, Icon = AppIcon,
+            Size = new((float)(width * scale), (float)(height * scale)),
+            MinWidth = minWidth * scale, MinHeight = minHeight * scale,
             ShowInTaskbar = main, StartupLocation = main ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
         }) { Content = this };
+        // 다른 화면으로 옮기면 작업 영역 제한이 달라질 수 있어 최소 크기를 다시 맞춘다.
+        Window.PositionChanged += _ =>
+        {
+            if (scaleSubscribed) ApplyScale(UiScale.Current);
+        };
+        // 최대화·최소화 중에는 크기를 바꾸지 않으므로 일반 창으로 돌아올 때 맞춘다.
+        Window.StateChanged += _ =>
+        {
+            if (scaleSubscribed && Window.WindowState == WindowState.Normal) ApplyScale(UiScale.Current);
+        };
         Window.Styles.Add(Styles);
-        Window.Opened += _ => Opened();
-        Window.Closed += _ => Closed();
+        Window.Opened += _ =>
+        {
+            ApplyScale(UiScale.Current);
+            if (!scaleSubscribed)
+            {
+                scaleSubscribed = true;
+                UiScale.Changed += ApplyScale;
+                Host.Root.Input.PreviewKeyDown += ZoomKey;
+            }
+            Opened();
+        };
+        Window.Closed += _ =>
+        {
+            if (scaleSubscribed)
+            {
+                scaleSubscribed = false;
+                UiScale.Changed -= ApplyScale;
+                if (Window.Host is { } host) host.Root.Input.PreviewKeyDown -= ZoomKey;
+            }
+            Closed();
+        };
+    }
+
+    private bool scaleSubscribed;
+    private bool applyingScale;
+    private double appliedScale;
+    private bool scaleAppliedOnce;
+
+    // 대화상자 안에서도 같은 단축키로 배율을 바꾼다.
+    private void ZoomKey(KeyEvent e)
+    {
+        if (UiScale.TryKey(e)) Handled(e);
+    }
+
+    // 문서 창과 대화상자 모두 같은 화면 배율을 쓴다. 최소 크기도 배율에 비례시켜
+    // 확대해도 상단 버튼이 잘리지 않게 하고, 창이 새 최소 크기보다 작으면 함께 키운다.
+    // 배율을 줄이면 최소 크기만 돌아오고 창 크기는 강제로 줄이지 않는다.
+    private void ApplyScale(double scale)
+    {
+        if (applyingScale) return;
+        applyingScale = true;
+        try
+        {
+            bool first = !scaleAppliedOnce;
+            scaleAppliedOnce = true;
+            bool scaleChanged = scale != appliedScale;
+            bool changed = scaleChanged;
+            appliedScale = scale;
+            // 최소 크기를 올리면 플랫폼이 창을 바로 키울 수 있어 원래 크기를 먼저 읽어 둔다.
+            var originalSize = Window.ClientSize;
+            if (Window.Host is { } host && host.ContentScale != scale)
+            {
+                host.ContentScale = scale;
+                changed = true;
+            }
+            var area = DocumentWindowLayout.WorkArea(Window);
+            // 최소 크기가 작업 영역보다 크면 작업 영역까지로 제한한다. 그 이상은 화면에 들어가지 않는다.
+            float minWidth = (float)(baseMinWidth * scale), minHeight = (float)(baseMinHeight * scale);
+            if (area is { } work)
+            {
+                minWidth = Math.Min(minWidth, work.Width);
+                minHeight = Math.Min(minHeight, work.Height);
+            }
+            if (Window.MinWidth != minWidth) { Window.MinWidth = minWidth; changed = true; }
+            if (Window.MinHeight != minHeight) { Window.MinHeight = minHeight; changed = true; }
+            if (Window.WindowState == WindowState.Normal)
+            {
+                var grown = new Size(Math.Max(originalSize.Width, minWidth),
+                    Math.Max(originalSize.Height, minHeight));
+                // 처음 열 때만 작업 영역보다 큰 초기 크기를 줄인다. 이후에는 사용자가 정한 크기를 건드리지 않는다.
+                if (first && area is { } bounds)
+                    grown = new(Math.Min(grown.Width, bounds.Width), Math.Min(grown.Height, bounds.Height));
+                if (grown != Window.ClientSize) Window.Resize(grown);
+                if (grown != originalSize) changed = true;
+                // 창을 키웠거나 배율이 바뀌었을 때만 작업 영역 안으로 끌어온다.
+                // 창을 옮기는 중에는 위치를 건드리지 않는다.
+                if (area is { } limits && (grown != originalSize || scaleChanged || first))
+                {
+                    var position = Window.Position;
+                    var clamped = new Point(
+                        Math.Clamp(position.X, limits.Left, Math.Max(limits.Left, limits.Right - grown.Width)),
+                        Math.Clamp(position.Y, limits.Top, Math.Max(limits.Top, limits.Bottom - grown.Height)));
+                    if (clamped != position) Window.Position = clamped;
+                }
+            }
+            if (changed) Refresh();
+        }
+        finally { applyingScale = false; }
     }
 
     protected override void OnMount()

@@ -76,6 +76,13 @@ public sealed partial class EditorSurface
         },
         OnWheel = e =>
         {
+            if (UiScale.ZoomModifier(e.Modifiers))
+            {
+                UiScale.Wheel(e.DeltaY);
+                e.PreventDefault();
+                e.StopPropagation();
+                return;
+            }
             EnsureRows();
             if (!WheelTable(e)) ScrollOffset += e.DeltaY;
             e.PreventDefault();

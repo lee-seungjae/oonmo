@@ -74,6 +74,7 @@ internal static class Program
         {
             var desktop = (DesktopApplicationLifetime)Lifetime!;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
+            UiScale.Configure(UiScale.UserPreferencePath());
             var windows = new DocumentWindows(RemoteImageSource.ForUser, RecoveryStore.UserFolder, options.Trace,
                 WindowSettings.ForUser(desktop.PlatformBackend!.Screens));
             var first = windows.First(options.Paths);
