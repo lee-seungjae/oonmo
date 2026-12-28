@@ -35,11 +35,16 @@ internal static class PathBarTests
 
             window.KeyDown(PhysicalKey.KeyD, KeyModifiers.Alt);
             Eq(window.Input("PathBox").Value, first, "Alt+D로도 경로 칸 열림");
-            window.Fill("PathBox", "\"둘째.md\"");
+            window.Fill("PathBox", "둘째.md");
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
+            Eq((window.Model.FileName, window.Visible("PathBox")), ("첫째.md", true),
+                "상대 경로는 받지 않고 현재 문서 유지");
+            window.Fill("PathBox", "\"" + second + "\"");
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => window.Model.FileName == "둘째.md" && !window.Model.Busy);
             Eq((window.Surface.Editor.Doc.Text, window.Visible("PathBox")), ("둘째 내용", false),
-                "따옴표 붙은 상대 경로를 고쳐 같은 창에서 열기");
+                "따옴표 붙은 전체 경로를 고쳐 같은 창에서 열기");
 
             window.KeyDown(PhysicalKey.KeyL, ctrl);
             window.KeyDown(PhysicalKey.Enter);
@@ -48,23 +53,23 @@ internal static class PathBarTests
                 "현재 파일 경로 그대로 Enter면 다시 읽기");
 
             window.KeyDown(PhysicalKey.KeyL, ctrl);
-            window.Fill("PathBox", "없는.md");
+            window.Fill("PathBox", Path.Combine(folder, "없는.md"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
             Eq((window.Model.FileName, window.Surface.Editor.Doc.Text, window.Visible("PathBox"),
                 window.Input("PathBox").Value),
                 ("제목 없음.md", "", true, Path.Combine(folder, "없는.md")),
                 "없는 파일이면 보던 문서를 닫고 오류와 시도한 경로를 남김");
-            window.Fill("PathBox", "sub");
+            window.Fill("PathBox", Path.Combine(folder, "sub"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
             Eq((window.Model.FileName, window.Get("PathError").TextContent.Contains("폴더")), ("제목 없음.md", true), "폴더 경로는 열지 않음");
-            window.Fill("PathBox", "그림.png");
+            window.Fill("PathBox", Path.Combine(folder, "그림.png"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
             Eq(window.Get("PathError").TextContent.Contains("찾을 수 없"), true, "없는 파일은 확장자보다 먼저 안내");
             File.WriteAllText(Path.Combine(folder, "메모.txt"), "메모");
-            window.Fill("PathBox", "메모.txt");
+            window.Fill("PathBox", Path.Combine(folder, "메모.txt"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
             Eq(window.Get("PathError").TextContent.Contains("마크다운"), true, "마크다운이 아닌 파일은 열지 않음");
@@ -85,7 +90,7 @@ internal static class PathBarTests
             Eq(window.Model.Dirty, true, "수정으로 미저장 상태");
             files.Discard = false;
             window.KeyDown(PhysicalKey.KeyL, ctrl);
-            window.Fill("PathBox", "첫째.md");
+            window.Fill("PathBox", first);
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy);
             Eq((window.Model.FileName, window.Model.Dirty, window.Visible("PathBox")), ("둘째.md", true, true),

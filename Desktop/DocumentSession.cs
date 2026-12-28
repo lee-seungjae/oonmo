@@ -9,7 +9,6 @@ public sealed partial class MainWindowViewModel
     private string? diskVersion;
     private (string? Path, string? Anchor) opening;
     private string? savingPath;
-    private string? attemptedDirectory;
 
     internal bool UntitledAndEmpty => file == null && !Dirty && !Editor.CanUndo && !Editor.CanRedo &&
         Editor.Composition == null && Editor.Doc.Text.Length == 0;
@@ -72,7 +71,6 @@ public sealed partial class MainWindowViewModel
         monitor?.Dispose();
         if (!ReferenceEquals(file, target)) file?.Dispose();
         file = target;
-        if (target?.LocalPath != null) attemptedDirectory = null;
         name = file?.Name ?? "제목 없음.md";
         saved = snapshot;
         diskVersion = version;
@@ -108,14 +106,14 @@ public sealed partial class MainWindowViewModel
             if (text == "~" || text.StartsWith("~/", StringComparison.Ordinal) ||
                 text.StartsWith("~\\", StringComparison.Ordinal))
                 text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), text[1..].TrimStart('/', '\\'));
-            string path;
-            try
+            // 경로 칸은 전체 경로를 보여 주는 자리라 상대 경로는 받지 않는다.
+            if (!Path.IsPathFullyQualified(text))
             {
-                // 상대 경로는 현재 문서가 있는 폴더를 기준으로 푼다. 오류 뒤에는 시도한 경로의 폴더가 기준이다.
-                path = Path.GetFullPath(text,
-                    file?.Directory ?? attemptedDirectory ?? Environment.CurrentDirectory);
-                attemptedDirectory = Path.GetDirectoryName(path);
+                result = (false, new("전체 경로를 입력하세요.", "상대 경로는 열 수 없습니다. 드라이브나 루트부터 시작하는 전체 경로를 입력하세요.", false), null);
+                return;
             }
+            string path;
+            try { path = Path.GetFullPath(text); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 result = (false, new("경로 형식이 올바르지 않습니다.", "경로를 확인하고 다시 입력하세요.", false), null);
