@@ -20,8 +20,9 @@ internal sealed partial class MainWindow
 
     private Node Header()
     {
-        // 파일명만 말줄임하고 미저장 표시는 항상 남긴다.
-        var document = Box("row grow document-name", Label("DocumentName", Model.FileName, "filename ellipsis"));
+        // 파일명만 말줄임하고 미저장 표시는 항상 남긴다. 경로 칸이 열리면 그 자리에 입력 칸이 들어간다.
+        var document = pathOpen ? PathField()
+            : Box("row grow document-name", Label("DocumentName", Model.FileName, "filename ellipsis"));
         if (Model.Dirty)
             document.Children.Add(new Div { Id = "DirtyMark", Class = "dirty-mark", AriaLabel = "저장하지 않은 변경 사항" });
 

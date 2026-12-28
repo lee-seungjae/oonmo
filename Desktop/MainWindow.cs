@@ -151,9 +151,15 @@ internal sealed partial class MainWindow : WindowView
 
     protected override Node Build()
     {
-        var body = new Div { Id = "Body", Class = "grow", Style = "position:relative;overflow:hidden;", Children = { Surface.View() } };
-        if (property != null) PropertyInput(body, property);
-        if (Surface.ScrollMaximum > 0) body.Children.Add(ScrollBar());
+        // 경로를 바꿨는데 열지 못하면 브라우저 오류 페이지처럼 문서 영역을 오류 안내로 바꾼다.
+        bool errorPage = pathError is { Page: true };
+        var body = new Div
+        {
+            Id = "Body", Class = "grow", Style = "position:relative;overflow:hidden;",
+            Children = { errorPage ? PathErrorPage() : Surface.View() }
+        };
+        if (property != null && !errorPage) PropertyInput(body, property);
+        if (!errorPage && Surface.ScrollMaximum > 0) body.Children.Add(ScrollBar());
         if (Model.Search.IsOpen) body.Children.Add(SearchBar());
         var root = new Div
         {
@@ -189,6 +195,9 @@ internal sealed partial class MainWindow : WindowView
             Children = { Header() }
         };
         if (!Model.SourceMode) root.Children.Add(Toolbar());
+        // 주소가 바뀌지 않은 오류(빈 경로·형식 오류)는 문서 영역 위 띠로만 알린다.
+        if (pathError is { Page: false } banner)
+            root.Children.Add(Label("PathError", banner.Title, "path-error-bar"));
         if (Model.HasFileWarning) root.Children.Add(FileWarning());
         body.Key = "body";
         root.Children.Add(body);
@@ -216,6 +225,8 @@ internal sealed partial class MainWindow : WindowView
         if (Model.Busy || Composing || Model.Editor.Composition != null || e.IsComposing) return;
         if (SlashKey(e)) { Handled(e); return; }
         if (PropertyKey(e)) return;
+        if (IsPathShortcut(e)) { Handled(e); ShowPath(); return; }
+        if (PathKey(e)) { Handled(e); return; }
         if (toolDown && e.PhysicalKey == PhysicalKey.Escape)
         {
             cancelled = true;

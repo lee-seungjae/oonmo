@@ -900,6 +900,7 @@ RunDesktop((lifetime, window) =>
     }
 
     UiScaleTests.Window(window, ctrl, lifetime);
+    PathBarTests.Window(window, ctrl, files, lifetime);
     Composition.Run(window, workspace, ime, Open, Key, ctrl);
     // 앞선 검사가 실행 취소로 끝나더라도 저장 확인 창을 검사할 수 있게 변경을 만든다.
     window.Model.Blank();

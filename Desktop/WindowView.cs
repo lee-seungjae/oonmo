@@ -227,6 +227,15 @@ internal abstract class WindowView : Component
         .brand { gap:6px;margin-right:9px;flex-shrink:0;font-size:20px;font-weight:bold; }
         .logo { width:32px;height:32px; }
         .document-name { gap:8px; }
+        .path-box { flex:1 1 0;min-width:0; }
+        .path-error-bar { background:#fdecea;color:#ac3d34;font-size:13px;padding:8px 16px;border-bottom:1px solid #f0d2ce; }
+        .path-error-page { width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#fffffd; }
+        .path-error-card { display:flex;flex-direction:column;align-items:flex-start;gap:14px;width:560px;max-width:88%;padding:40px 44px; }
+        .path-error-icon { width:52px;height:52px;border-radius:26px;background:#fdecea;color:#ac3d34;font-size:30px;font-weight:bold;display:flex;align-items:center;justify-content:center; }
+        .path-error-title { font-size:26px;font-weight:bold;color:#243738; }
+        .path-error-detail { font-size:15px;line-height:1.6;color:#536665; }
+        .path-error-path { font-family:Consolas,"Malgun Gothic",monospace;font-size:13px;color:#344949;background:#f1f5f4;border:1px solid #dce6e3;border-radius:8px;padding:10px 14px;word-break:break-all; }
+        .path-error-hint { font-size:13px;color:#7a8a88; }
         .filename { color:#3f5251;min-width:0;flex:0 1 auto; }
         .dirty-mark { width:6px;height:6px;border-radius:3px;background:#10786a;flex-shrink:0; }
         .actions { gap:6px;flex-shrink:0; }
