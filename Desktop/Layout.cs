@@ -5,7 +5,7 @@ namespace Oonmo;
 public sealed partial class EditorSurface
 {
     internal static readonly string[] Fonts =
-        ["Mona Sans VF", "Segoe UI", "Noto Sans", "Noto Sans KR", "Helvetica", "Arial", "Malgun Gothic",
+        ["Mona Sans VF", "Segoe UI", "Noto Sans", "Helvetica", "Arial", "Malgun Gothic",
          "Apple SD Gothic Neo", "Noto Sans CJK KR", "DejaVu Sans"];
     private const float PageMargin = 32, MaxContentWidth = 1012, CodePadding = 16;
     private static readonly Color LinkInk = C("0969DA"), MutedInk = C("59636E"), RuleColor = C("D1D9E0"),

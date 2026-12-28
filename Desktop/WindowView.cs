@@ -191,7 +191,7 @@ internal abstract partial class WindowView : Component
     }
 
     private static readonly AwAUI.Css.StyleSheet Styles = AwAUI.Css.StyleSheet.Parse("""
-        .root { width:100%;height:100%;display:flex;flex-direction:column;font:14px "Segoe UI","Noto Sans","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;color:#243738;background:#fffffd; }
+        .root { width:100%;height:100%;display:flex;flex-direction:column;font:14px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif;color:#243738;background:#fffffd; }
         .row { display:flex;align-items:center;flex-direction:row;gap:8px; }
         .column { display:flex;flex-direction:column;gap:10px; }
         .dialog { padding:22px;gap:14px;background:#fafcfb; }
