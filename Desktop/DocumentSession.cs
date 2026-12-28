@@ -113,7 +113,7 @@ public sealed partial class MainWindowViewModel
                 return;
             }
             string path;
-            try { path = Path.GetFullPath(text); }
+            try { path = ActualCase(Path.GetFullPath(text)); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 result = (false, new("경로 형식이 올바르지 않습니다.", "경로를 확인하고 다시 입력하세요.", false), null);
@@ -148,6 +148,31 @@ public sealed partial class MainWindowViewModel
             }
         });
         return result;
+    }
+
+    // 대소문자를 가리지 않는 파일시스템에서는 실제 파일·폴더 이름의 대소문자로 맞춘다.
+    // 없는 구간부터는 입력한 대로 둔다.
+    private static string ActualCase(string path)
+    {
+        string root = Path.GetPathRoot(path) ?? "";
+        string current = root;
+        foreach (string segment in path[root.Length..].Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            string name = segment;
+            try
+            {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(current))
+                {
+                    string actual = Path.GetFileName(entry);
+                    if (actual.Equals(segment, StringComparison.OrdinalIgnoreCase)) { name = actual; break; }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            current = Path.Combine(current, name);
+        }
+        return current;
     }
 
     internal void RequestHeading(string anchor)

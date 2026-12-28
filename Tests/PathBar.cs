@@ -135,6 +135,26 @@ internal static class PathBarTests
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => window.Model.FileName == "셋째.markdown" && !window.Model.Busy);
             Eq(window.Surface.Editor.Doc.Text, "셋째 내용", "새 문서에서 절대 경로 입력해 열기");
+
+            // 대소문자가 다르게 입력해도 실제 파일시스템 경로의 대소문자로 맞춘다.
+            Directory.CreateDirectory(Path.Combine(folder, "CaseDir"));
+            string cased = Path.Combine(folder, "CaseDir", "ReadMe.md");
+            File.WriteAllText(cased, "대소문자");
+            window.Click("PathBox");
+            window.Fill("PathBox", Path.Combine(folder, "casedir", "readme.md"));
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy);
+            Eq((window.Model.FileName, window.Input("PathBox").Value), ("ReadMe.md", cased),
+                "실제 경로 대소문자로 정규화");
+            window.Click("PathBox");
+            window.Fill("PathBox", Path.Combine(folder, "casedir", "없는.md"));
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
+            Eq(window.Input("PathBox").Value, Path.Combine(folder, "CaseDir", "없는.md"),
+                "없는 파일도 있는 구간까지는 실제 대소문자로 정규화");
+            window.Fill("PathBox", second);
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy);
             window.Model.Blank();
         }
         finally
