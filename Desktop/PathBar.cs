@@ -10,13 +10,11 @@ internal sealed partial class MainWindow
 
     private static bool IsPathShortcut(KeyEvent e)
     {
-        // Windows·Linux는 Ctrl+L, macOS는 Safari 단축키인 Cmd+L이다.
-        bool primaryL = e.PhysicalKey == PhysicalKey.KeyL && e.HasPrimaryModifier &&
-            !e.Modifiers.HasFlag(KeyModifiers.Shift) && !e.Modifiers.HasFlag(KeyModifiers.AltGraph);
-        // macOS에서 Alt+D는 글자 입력이라 쓰지 않는다.
-        bool altD = !OperatingSystem.IsMacOS() &&
-            e.PhysicalKey == PhysicalKey.KeyD && e.Modifiers == KeyModifiers.Alt;
-        return primaryL || altD;
+        // macOS는 Safari 단축키인 Cmd+L만 쓴다. Alt+D는 글자 입력이다.
+        if (OperatingSystem.IsMacOS())
+            return e.PhysicalKey == PhysicalKey.KeyL && e.Modifiers == KeyModifiers.Meta;
+        return e.PhysicalKey == PhysicalKey.KeyL && e.Modifiers == KeyModifiers.Control
+            || e.PhysicalKey == PhysicalKey.KeyD && e.Modifiers == KeyModifiers.Alt;
     }
 
     private void ShowPath()
