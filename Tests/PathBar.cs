@@ -71,6 +71,10 @@ internal static class PathBarTests
             window.KeyDown(PhysicalKey.KeyD, KeyModifiers.Alt);
             Eq(window.Input("PathBox").Value, Path.Combine(folder, "없는.md"),
                 "Esc 뒤 Alt+D로 다시 열어도 시도한 경로 유지");
+            window.Click("PathError");
+            window.KeyDown(PhysicalKey.KeyD, KeyModifiers.Alt);
+            Eq(window.Input("PathBox").Value, Path.Combine(folder, "없는.md"),
+                "오류 페이지를 클릭해 포커스가 옮겨가도 Alt+D 동작");
             window.Fill("PathBox", Path.Combine(folder, "sub"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));

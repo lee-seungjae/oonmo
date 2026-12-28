@@ -101,6 +101,8 @@ internal sealed partial class MainWindow : WindowView
 
     protected override void Opened()
     {
+        // 포커스가 어디에 있든(오류 페이지를 클릭한 뒤 등) 단축키가 닿게 창 전체에서 받는다.
+        Host.Root.Input.PreviewKeyDown += Shortcut;
         Model.Clipboard = Host.Root.Input.Clipboard;
         Model.ClipboardOwner = Window.TryGetPlatformHandle()?.Handle ?? 0;
         Host.Root.LayoutCompleted += _ =>
@@ -118,6 +120,7 @@ internal sealed partial class MainWindow : WindowView
 
     protected override void Closed()
     {
+        if (Window.Host is { } host) host.Root.Input.PreviewKeyDown -= Shortcut;
         tooltipDelay?.Dispose();
         lifetime.Cancel();
         lifetime.Dispose();
@@ -165,7 +168,7 @@ internal sealed partial class MainWindow : WindowView
         if (Model.Search.IsOpen) body.Children.Add(SearchBar());
         var root = new Div
         {
-            Class = "root", OnKeyDownCapture = Shortcut, OnKeyUpCapture = Surface.OnModifierChanged,
+            Class = "root", OnKeyUpCapture = Surface.OnModifierChanged,
             OnPointerMove = Observe,
             OnWheel = e =>
             {
