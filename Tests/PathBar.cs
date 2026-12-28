@@ -99,8 +99,17 @@ internal static class PathBarTests
             window.Fill("PathBox", second);
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy);
-            Eq((window.Model.FileName, window.Input("PathBox").Value), ("둘째.md", second),
-                "오류 뒤 경로를 고쳐 다시 열기");
+            Eq((window.Model.FileName, window.Input("PathBox").Value, window.Input("PathBox").IsFocused),
+                ("둘째.md", second, false), "오류 뒤 경로를 고쳐 다시 열면 문서로 포커스 이동");
+            window.Click("PathBox");
+            window.Fill("PathBox", Path.Combine(folder, "없는.md"));
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));
+            Eq(window.Get("PathError").TextContent.Contains("찾을 수 없"), true,
+                "다시 잘못된 경로를 열면 오류 페이지 표시");
+            window.Fill("PathBox", second);
+            window.KeyDown(PhysicalKey.Enter);
+            WaitForUi(() => !window.Model.Busy);
 
             // 저장하지 않은 변경이 있으면 기존 파일 열기와 같은 확인을 거친다.
             window.Surface.Focus();

@@ -44,7 +44,8 @@ internal sealed partial class MainWindow
         if (pathError is not { Page: true }) pathError = null;
         pathText = CurrentPath;
         Refresh();
-        Surface.Focus();
+        // 오류 페이지에서 돌아올 때는 편집기가 아직 화면에 없어, 레이아웃 뒤에 포커스를 줘야 한다.
+        Root!.RequestAfterLayout(() => Surface.Focus());
     }
 
     // 경로 칸이 열려 있는 동안에는 Esc와 Enter만 가로채고, 나머지는 입력 칸이 받는다.
@@ -117,6 +118,7 @@ internal sealed partial class MainWindow
     {
         var input = Edit("PathBox", pathEditing ? pathText : CurrentPath, Model.FileName, value =>
         {
+            pathEditing = true;
             pathText = value;
             // 오류 페이지는 다시 열기에 성공할 때까지 그대로 둔다.
             if (pathError is { Page: false }) { pathError = null; Refresh(); }
