@@ -165,14 +165,6 @@ internal sealed partial class MainWindow : WindowView
                 UiScale.Wheel(e.DeltaY);
                 Handled(e);
             },
-            OnPinch = e =>
-            {
-                if (e.DeltaScale > 0 && e.DeltaScale != 1)
-                {
-                    UiScale.Set(UiScale.Current * e.DeltaScale);
-                    Handled(e);
-                }
-            },
             OnPointerDownCapture = e =>
             {
                 if (slash != null && Find("SlashMenu")?.IsInclusiveAncestorOf(e.Target!) != true) CloseSlash();

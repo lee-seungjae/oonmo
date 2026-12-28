@@ -5,7 +5,7 @@ namespace Oonmo;
 // 화면 배율은 모든 창이 공유한다. 문서 내용이나 편집 기록과는 무관한 표시 설정이다.
 internal static class UiScale
 {
-    // 브라우저와 비슷한 단계로 오간다. 핀치처럼 연속으로 바꾸면 단계 사이의 값도 허용한다.
+    // 브라우저와 비슷한 단계로 오간다. 저장된 값이 단계 사이면 그대로 읽는다.
     private static readonly double[] Steps =
         [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
     private static string? preference;
