@@ -18,6 +18,7 @@ internal static class PathBarTests
         {
             window.Model.OpenFile(DocumentFile.Local(first));
             WaitForUi(() => window.Model.FileName == "첫째.md" && !window.Model.Busy);
+            Eq(window.Get("DocumentName").TextContent, first, "포커스가 없을 때도 전체 경로 표시");
             window.Surface.Editor.Select(1, 3);
             PumpUi();
 
