@@ -61,6 +61,9 @@ internal static class PathBarTests
                 window.Input("PathBox").Value),
                 ("제목 없음.md", "", true, Path.Combine(folder, "없는.md")),
                 "없는 파일이면 보던 문서를 닫고 오류와 시도한 경로를 남김");
+            window.KeyDown(PhysicalKey.KeyD, KeyModifiers.Alt);
+            Eq((window.Input("PathBox").Value, window.Visible("PathError")),
+                (Path.Combine(folder, "없는.md"), true), "오류 상태에서 Alt+D를 다시 눌러도 입력한 경로 유지");
             window.Fill("PathBox", Path.Combine(folder, "sub"));
             window.KeyDown(PhysicalKey.Enter);
             WaitForUi(() => !window.Model.Busy && window.Visible("PathError"));

@@ -21,10 +21,14 @@ internal sealed partial class MainWindow
     {
         CloseSlash();
         if (panel != null) Dismiss();
-        pathText = Model.FilePath ?? "";
-        pathError = null;
-        pathOpen = true;
-        Refresh();
+        // 이미 열려 있으면 입력한 경로와 오류 페이지를 그대로 두고 다시 선택만 한다.
+        if (!pathOpen)
+        {
+            pathText = Model.FilePath ?? "";
+            pathError = null;
+            pathOpen = true;
+            Refresh();
+        }
         FocusAfterLayout("PathBox", true);
     }
 
