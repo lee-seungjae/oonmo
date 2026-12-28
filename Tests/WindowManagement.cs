@@ -405,6 +405,26 @@ internal static class WindowManagement
             var options = StartupOptions.Parse(["--trace-pointer", one, "--software", "--", "--software"]);
             Eq((options.Trace, options.Software, options.Paths.Length, options.Paths[1]),
                 (true, true, 2, Path.GetFullPath("--software")), "실행 옵션과 파일 이름 구분");
+            Eq(Oonmo.Program.ExecutableDirectory(Path.Combine(root.FullName, "Oonmo.exe"), one),
+                root.FullName, "작업 폴더는 실행 파일이 있는 폴더");
+            Eq(Oonmo.Program.ExecutableDirectory(Path.Combine(root.FullName, "dotnet.exe"), one),
+                one, "dotnet 호스트로 실행하면 앱 폴더");
+            Eq(Oonmo.Program.ExecutableDirectory(null, one), one, "실행 파일 경로를 모르면 앱 폴더");
+            string cwd = Environment.CurrentDirectory;
+            try
+            {
+                Environment.CurrentDirectory = root.FullName;
+                Eq(StartupOptions.Parse(["문서 1.md"]).Paths[0], one,
+                    "상대 경로 인자는 실행한 폴더 기준으로 해석");
+                Eq(Oonmo.Program.TrySetCurrentDirectory(root.CreateSubdirectory("실행 파일 폴더").FullName),
+                    true, "작업 폴더를 실행 파일 폴더로 맞춤");
+                Eq(File.Exists("문서 1.md"), false, "바꾼 뒤 상대 경로는 실행 파일 폴더 기준");
+                Eq(Oonmo.Program.TrySetCurrentDirectory(Path.Combine(root.FullName, "없는 폴더")),
+                    false, "없는 폴더로는 바꿀 수 없음");
+                Eq(Path.GetFileName(Environment.CurrentDirectory), "실행 파일 폴더",
+                    "바꾸지 못해도 작업 폴더는 그대로");
+            }
+            finally { Environment.CurrentDirectory = cwd; }
             using var instance = ipc ? new SingleInstance(pipe) : null;
             if (instance != null)
             {

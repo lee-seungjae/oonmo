@@ -61,6 +61,7 @@ TypingHistory.Model();
 InputCharacters.Model();
 Notifications.Model();
 UiScaleTests.Model();
+LastFolderTests.Model();
 if (args is ["--model-only"])
 {
     Console.WriteLine($"{Checks.Count} checks passed");
