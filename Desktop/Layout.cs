@@ -257,9 +257,16 @@ public sealed partial class EditorSurface
     {
         bool inline = b.Kind != Kind.Code && (ink.IsKeycap || ink.Has(Mark.Code));
         bool link = ink.DisplayLink != null;
+        bool underline = ink.Has(Mark.Underline) || link;
+        bool strike = ink.Has(Mark.Strike);
         float size = SizeFor(b);
         float fontSize = ink.IsKeycap ? 11 : inline && !IsHeading(b) ? size * InlineLayout.CodeScale : size;
         if (ink.Has(Mark.Superscript | Mark.Subscript)) fontSize *= 0.75f;
+        // 글꼴마다 밑줄·취소선의 위치와 굵기가 달라, 공백과 한글이 섞이면 구간마다 선이 어긋난다.
+        // 블록 크기를 기준으로 고정해 한 줄에서는 어느 글꼴로 그려져도 같은 높이에 긋는다.
+        // AwAUI에는 취소선 위치를 정하는 값이 없어, 취소선만 있을 때는 밑줄을 기준선 위로 올려 긋는다.
+        // 밑줄과 취소선이 함께 있으면 취소선 위치만 글꼴 기준이 남는다.
+        float thickness = Math.Max(1, size / 16);
         return new TextStyle
         {
             FontFamilies = inline || b.Kind == Kind.Code ? InlineLayout.CodeFonts : Fonts,
@@ -270,8 +277,10 @@ public sealed partial class EditorSurface
             FontWeight = IsHeading(b) || b.Cell is { Header: true } || ink.Has(Mark.Bold) ? FontWeight.SemiBold : FontWeight.Normal,
             Color = link ? LinkInk : b.Kind is Kind.H6 or Kind.Definition or Kind.Footnote ||
                 b.Quoted && (b.Alert == null || b.Path.Skip(1).Any(s => s.Kind == ContainerKind.Quote)) ? MutedInk : BodyInk,
-            Decoration = (ink.Has(Mark.Strike) ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
-                (ink.Has(Mark.Underline) || link ? TextDecorationLine.Underline : TextDecorationLine.None)
+            Decoration = (strike && underline ? TextDecorationLine.LineThrough : TextDecorationLine.None) |
+                (underline || strike ? TextDecorationLine.Underline : TextDecorationLine.None),
+            DecorationThickness = thickness,
+            UnderlineOffset = underline || !strike ? size * 0.1f : thickness / 2 - size * 0.28f
         };
     }
 
