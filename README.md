@@ -30,7 +30,6 @@ dotnet run --project Desktop
 
 ## 주요 기능
 
-- **본문과 소스**를 오가며 편집해도 실행 취소 기록이 이어집니다.
 - **목록**은 Tab으로 들여쓰고, **표**는 셀을 클릭해 편집합니다.
 - **이미지**를 붙여 넣고 모서리를 끌어 크기를 조절합니다.
 - [**수식**](docs/user-guide.md#수식)은 문장 안이나 별도 줄에 넣고 더블클릭해 원문과 미리보기를 확인합니다.
@@ -42,5 +41,5 @@ dotnet run --project Desktop
 
 ## 더 알아보기
 
-- **사용자용** · [사용 설명서](docs/user-guide.md)에서 단축키, 기능별 사용법, 저장과 복구 방법을 확인하세요. [줄바꿈과 공백 예제](docs/github-line-breaks.md)를 oonmo와 GitHub에서 비교해 볼 수 있습니다.
-- **개발자용** · [개발 안내](docs/development.md)에서 빌드와 테스트, 문제 진단 방법을 확인하세요. [제품 원칙](docs/product-pillars.md)과 [편집기 아키텍처](docs/architecture.md), [개발 현황](TODO.md)도 함께 볼 수 있습니다.
+- **사용자용**: [사용 설명서](docs/user-guide.md)에서 단축키, 기능별 사용법, 저장과 복구 방법을 확인하세요. [줄바꿈과 공백 예제](docs/github-line-breaks.md)를 oonmo와 GitHub에서 비교해 볼 수 있습니다.
+- **개발자용**: [개발 안내](docs/development.md)에서 빌드와 테스트, 문제 진단 방법을 확인하세요. [제품 원칙](docs/product-pillars.md)과 [편집기 아키텍처](docs/architecture.md), [개발 현황](TODO.md)도 함께 볼 수 있습니다.
