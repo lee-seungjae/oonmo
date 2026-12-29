@@ -62,6 +62,7 @@ static class Formatting
 
         Breaks();
         Tasks();
+        Decorations();
         MixedSelection();
     }
 
@@ -159,11 +160,38 @@ static class Formatting
         Eq(plain.Decoration, TextDecorationLine.None, "완료한 항목에 자동 취소선 없음");
         TextDecorationLine DecorationAt(string text) =>
             EditorSurface.StyleFor(done, done.Content.Styles[done.Text.IndexOf(text, StringComparison.Ordinal)]).Decoration;
-        Eq(DecorationAt("보류"), TextDecorationLine.LineThrough, "직접 지정한 취소선 유지");
+        // 취소선만 있을 때는 위치를 고정하려고 밑줄 장식을 기준선 위로 올려 긋는다.
+        Eq(DecorationAt("보류"), TextDecorationLine.Underline, "직접 지정한 취소선 유지");
         Eq(DecorationAt("기록"), TextDecorationLine.Underline, "완료 항목의 링크 밑줄 유지");
         Eq(Markdown.Write(checklist.Doc), task.Replace("[ ]", "[x]"), "체크 상태만 변경해 저장");
         checklist.Check(0);
         Eq(Markdown.Write(checklist.Doc), task, "체크 해제 후 원문 복원");
+    }
+
+    private static void Decorations()
+    {
+        // 공백과 한글은 다른 글꼴로 그려져도 밑줄·취소선이 같은 높이에 있어야 한다.
+        TextStyle Style(string source, int at = 0)
+        {
+            var block = Markdown.Read(source).Blocks[0];
+            return EditorSurface.StyleFor(block, block.Content.Styles[at]);
+        }
+        var link = Style($"[가 나]({Url})");
+        Eq((link.Decoration, link.UnderlineOffset, link.DecorationThickness),
+            (TextDecorationLine.Underline, 1.6f, 1f), "링크 밑줄 위치와 굵기 고정");
+        Eq(Style("<ins>가 나</ins>").UnderlineOffset, link.UnderlineOffset, "ins 밑줄도 링크와 같은 높이");
+        var strike = Style("~~가 나~~");
+        Eq((strike.Decoration, Math.Abs(strike.UnderlineOffset + 3.98f) < 0.001f, strike.DecorationThickness),
+            (TextDecorationLine.Underline, true, 1f), "취소선 위치와 굵기 고정");
+        var both = Style($"~~[가 나]({Url})~~");
+        Eq((both.Decoration, both.UnderlineOffset, both.DecorationThickness),
+            (TextDecorationLine.Underline | TextDecorationLine.LineThrough, 1.6f, 1f),
+            "밑줄과 취소선이 함께 있어도 밑줄 위치와 굵기 고정");
+        // 인라인 코드와 첨자는 글자가 작아도 같은 줄의 밑줄 높이를 따른다.
+        Eq(Style($"[가 `나` 다]({Url})", 2).UnderlineOffset, 1.6f, "링크 안 인라인 코드 밑줄 높이");
+        Eq(Style($"[가 <sup>나</sup>]({Url})", 2).UnderlineOffset, 1.6f, "링크 안 위첨자 밑줄 높이");
+        var heading = Style($"# [제목]({Url})");
+        Eq((heading.UnderlineOffset, heading.DecorationThickness), (3.2f, 2f), "제목 밑줄은 글자 크기에 비례");
     }
 
     public static void Window(MainWindow window, Action<string> open,
@@ -200,6 +228,7 @@ static class Formatting
         Eq(Markdown.Write(window.Surface.Editor.Doc), "~~~\n코드\n~~~\n\n본문", "코드 블록 뒤의 굵게 해제");
 
         UnderlineAndHighlight(window, open, key, ctrl);
+        DecorationLines(window, open);
         open($"앞[**가나**]({Url})뒤");
         var editor = window.Surface.Editor;
         foreach (var (direction, inside) in new[]
@@ -377,5 +406,44 @@ static class Formatting
         key(PhysicalKey.KeyH, ctrl);
         Eq(window.Model.Search.ShowReplace, true, "Ctrl+H는 계속 바꾸기 열기");
         key(PhysicalKey.Escape, KeyModifiers.None);
+    }
+
+    private static void DecorationLines(MainWindow window, Action<string> open)
+    {
+        // 한글과 공백이 다른 글꼴로 그려져도 밑줄이 한 줄로 이어지는지 픽셀로 확인한다.
+        window.SetScale(2);
+        try
+        {
+            open($"[가 나 다]({Url}) ~~라 마 바~~");
+            var surface = window.Surface;
+            surface.Editor.Move(0);
+            using var frame = window.Capture();
+            float scale = (float)window.Native.RenderScale;
+            // 글자 아래쪽에서 가장 낮은 선이 칠해진 행을 모은다. 밑줄은 글자 획보다 아래에 있다.
+            int[] Rows(int at, Func<Color, bool> ink)
+            {
+                var bounds = surface.GetTextBounds(at, 1);
+                var p = ToWindow(surface, new Point(bounds.Center.X, bounds.Center.Y));
+                var rows = Enumerable.Range((int)((p.Y + 3) * scale), (int)(11 * scale))
+                    .Where(y => ink(frame.GetPixel((int)(p.X * scale), y))).ToArray();
+                int start = rows.Length - 1;
+                while (start > 0 && rows[start - 1] == rows[start] - 1) start--;
+                return rows[start..];
+            }
+            bool Blue(Color c) => c.B > 0.6f && c.R < 0.3f;
+            var hangul = Rows(0, Blue);
+            Eq(hangul.Length > 0, true, "한글 아래 링크 밑줄 표시");
+            Eq(Rows(1, Blue).SequenceEqual(hangul), true, $"공백 아래 밑줄이 한글과 같은 행 {string.Join(",", Rows(1, Blue))} 대 {string.Join(",", hangul)}");
+            Eq(Rows(2, Blue).SequenceEqual(hangul), true, "다음 한글 아래 밑줄도 같은 행");
+            Eq(Rows(3, Blue).SequenceEqual(hangul), true, "두 번째 공백 아래 밑줄도 같은 행");
+            // 취소선은 획이 없는 공백 열에서 행을 재고, 밑줄 행보다 위에 한 줄로 그어졌는지 본다.
+            var bounds = surface.GetTextBounds(7, 1);
+            var p = ToWindow(surface, bounds.Center);
+            var strike = Enumerable.Range((int)((p.Y - 10) * scale), (int)(20 * scale))
+                .Where(y => frame.GetPixel((int)(p.X * scale), y).R < 0.75f).ToArray();
+            Eq(strike.Length is >= 1 and <= 3 && strike[^1] < hangul[0] - 4 * scale, true,
+                $"취소선 행 {string.Join(",", strike)}, 밑줄 행 {string.Join(",", hangul)}");
+        }
+        finally { window.SetScale(1); }
     }
 }
