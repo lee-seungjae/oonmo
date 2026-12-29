@@ -217,6 +217,7 @@ internal abstract partial class WindowView : Component
         button.linked { color:#0c7161;background:#d5eee5; }
         button:disabled { opacity:0.38;cursor:default; }
         input,textarea { color:#202d31;background:white;font:inherit;border:1px solid #c9d8d4;border-radius:5px;padding:5px 8px;min-width:0; }
+        input:placeholder-shown,textarea:placeholder-shown { color:#94a6a2; }
         input { height:32px; }
         input:focus,textarea:focus { border-color:#127669; }
         .modes { background:#f1f5f4;border:1px solid #dce6e3;border-radius:8px;padding:2px;gap:2px; }
