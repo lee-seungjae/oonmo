@@ -5,6 +5,30 @@ static class Search
 {
     public static void Model()
     {
+        var mac = new[]
+        {
+            (PhysicalKey.KeyF, KeyModifiers.Meta, MainWindow.SearchShortcut.Find),
+            (PhysicalKey.KeyF, KeyModifiers.Alt | KeyModifiers.Meta, MainWindow.SearchShortcut.Replace),
+            (PhysicalKey.KeyH, KeyModifiers.Meta, MainWindow.SearchShortcut.None),
+            (PhysicalKey.KeyH, KeyModifiers.Shift | KeyModifiers.Meta, MainWindow.SearchShortcut.None),
+            (PhysicalKey.KeyG, KeyModifiers.Meta, MainWindow.SearchShortcut.Next),
+            (PhysicalKey.KeyG, KeyModifiers.Shift | KeyModifiers.Meta, MainWindow.SearchShortcut.Previous),
+            (PhysicalKey.KeyG, KeyModifiers.Alt | KeyModifiers.Meta, MainWindow.SearchShortcut.None),
+            (PhysicalKey.F3, KeyModifiers.None, MainWindow.SearchShortcut.Next),
+            (PhysicalKey.F3, KeyModifiers.Shift, MainWindow.SearchShortcut.Previous),
+        };
+        foreach (var (key, modifiers, expected) in mac)
+            Eq(MainWindow.ClassifySearchShortcut(key, modifiers, mac: true), expected, $"맥 검색 단축키 {key} {modifiers}");
+        var windows = new[]
+        {
+            (PhysicalKey.KeyF, KeyModifiers.Control, MainWindow.SearchShortcut.Find),
+            (PhysicalKey.KeyH, KeyModifiers.Control, MainWindow.SearchShortcut.Replace),
+            (PhysicalKey.KeyH, KeyModifiers.Shift | KeyModifiers.Control, MainWindow.SearchShortcut.None),
+            (PhysicalKey.KeyG, KeyModifiers.Control, MainWindow.SearchShortcut.None),
+        };
+        foreach (var (key, modifiers, expected) in windows)
+            Eq(MainWindow.ClassifySearchShortcut(key, modifiers, mac: false), expected, $"윈도우 검색 단축키 {key} {modifiers}");
+
         const string source = "# **안녕**하세요\r\n\r\n__손대지 않은__  문단\r\n\r\n" +
             "1. 안녕하세요\r\n   - [x] [안녕하세요](https://hidden.test)\r\n\r\n" +
             "```cs\r\n안녕하세요\r\n```\r\n\r\n```mermaid\r\n안녕하세요\r\n```\r\n";
@@ -120,8 +144,8 @@ static class Search
         Eq((window.Model.Dirty, editor.CanUndo), (false, false), "검색과 이동은 문서 변경에서 제외");
         Click(window.Get("WordButton"));
         Eq(window.Get("Counter").TextContent, "1 / 2", "단어 단위 버튼으로 즉시 갱신");
-        Press(PhysicalKey.KeyH, ctrl);
-        Eq((window.Visible("ReplacementBox"), window.Input("QueryBox").IsFocused), (true, true), "검색창에서 Ctrl+H");
+        Press(ReplaceKey, ReplaceModifiers);
+        Eq((window.Visible("ReplacementBox"), window.Input("QueryBox").IsFocused), (true, true), "검색창에서 바꾸기 단축키");
         Press(PhysicalKey.Tab);
         Eq(window.Input("ReplacementBox").IsFocused, true, "Tab으로 바꿀 내용 입력");
         window.TextInput("다음");
@@ -186,7 +210,7 @@ static class Search
 
         open("# 바다\n\n바다와 **바다**");
         surface.Editor.Select(0, 2);
-        Press(PhysicalKey.KeyH, ctrl);
+        Press(ReplaceKey, ReplaceModifiers);
         Eq((window.Input("QueryBox").SelectedText, window.Get("Counter").TextContent), ("바다", "1 / 3"), "선택한 내용으로 바꾸기 열기");
         Press(PhysicalKey.Tab);
         Press(PhysicalKey.KeyA, ctrl);

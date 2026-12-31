@@ -157,7 +157,7 @@ internal static class SourceEditing
         Eq(editor.Doc.Text.StartsWith("# 제주# 제주"), true, "소스에서 Shift+Insert로 원문 붙여넣기");
         key(PhysicalKey.KeyZ, ctrl);
         editor.Move(0);
-        key(PhysicalKey.KeyH, ctrl);
+        key(ReplaceKey, ReplaceModifiers);
         window.Fill("QueryBox", "**");
         Eq(model.Search.Counter, "1 / 2", "원문의 서식 기호 찾기");
         window.Fill("ReplacementBox", "__");

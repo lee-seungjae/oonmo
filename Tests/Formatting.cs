@@ -403,8 +403,8 @@ static class Formatting
             Eq((Line(-4, 9), Line(5, 7)), (true, true), "취소선과 밑줄 동시 표시");
             Eq(Sample(frame, -6), Color.FromRgb(0xFF, 0xF8, 0xC5), "실행 취소로 하이라이트 복원");
         }
-        key(PhysicalKey.KeyH, ctrl);
-        Eq(window.Model.Search.ShowReplace, true, "Ctrl+H는 계속 바꾸기 열기");
+        key(ReplaceKey, ReplaceModifiers);
+        Eq(window.Model.Search.ShowReplace, true, "바꾸기 단축키는 계속 바꾸기 열기");
         key(PhysicalKey.Escape, KeyModifiers.None);
     }
 
