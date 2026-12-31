@@ -1264,6 +1264,8 @@ public sealed partial class Editor(Document initial, TimeProvider? timeProvider 
             Apply(new(Doc.Change(i, 1, updated), pos, pos));
             return;
         }
+        // ```나 ```언어 뒤의 스페이스도 Enter와 같이 코드 블록으로 바꾼다. 스페이스는 소비한다.
+        if (left.EndsWith(' ') && at == value.Length && TryEnterCodeBlock(row)) return;
         Kind? kind = left switch
         {
             "# " => Kind.H1,
