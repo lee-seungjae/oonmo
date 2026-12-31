@@ -27,10 +27,11 @@ internal sealed partial class MainWindow
 
         var modes = Box("row modes", ModeButton(false), ModeButton(true));
         var actions = Box("row actions",
-            Tool("SearchButton", "찾기   Ctrl+F  ·  바꾸기   Ctrl+H", () => ShowSearch(false), active: Model.Search.IsOpen),
-            Tool("NewButton", "새 문서   Ctrl+N", Model.New),
-            Tool("OpenButton", "파일 열기   Ctrl+O", Model.Open),
-            Tool("SaveButton", "저장   Ctrl+S", Model.Save));
+            Tool("SearchButton", $"찾기   {ShortcutLabel.Primary("F")}  ·  바꾸기   {ShortcutLabel.Replace}",
+                () => ShowSearch(false), active: Model.Search.IsOpen),
+            Tool("NewButton", $"새 문서   {ShortcutLabel.Primary("N")}", Model.New),
+            Tool("OpenButton", $"파일 열기   {ShortcutLabel.Primary("O")}", Model.Open),
+            Tool("SaveButton", $"저장   {ShortcutLabel.Primary("S")}", Model.Save));
         var bar = Box("row head",
             Box("row brand", new Image { Source = Logo, Class = "logo", Alt = "" }, Label("AppName", "oonmo")),
             document, modes, actions);

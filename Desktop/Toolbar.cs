@@ -152,7 +152,7 @@ internal sealed partial class MainWindow
         var button = ActionButton(source ? "SourceMode" : "BodyMode", source ? "소스" : "본문",
             () => SwitchMode(source), !Model.Busy, "mode", Model.SourceMode == source);
         button.OnPointerDown = e => e.PreventDefault();
-        return WithTooltip(button, OperatingSystem.IsMacOS() ? "본문 · 소스 전환   ⌘+/" : "본문 · 소스 전환   Ctrl+/");
+        return WithTooltip(button, $"본문 · 소스 전환   {ShortcutLabel.Primary("/")}");
     }
 
     private Button InsertTool(string id)
@@ -167,17 +167,17 @@ internal sealed partial class MainWindow
             return Box("row format-tools code-tools", Box("small", "언어"),
                 Tool("LanguageButton", "코드 언어 선택", ShowLanguages, active: panel == "Languages"));
         return Box("row format-tools",
-            Tool("BoldButton", "굵게   Ctrl+B", () => Model.Toggle(Mark.Bold), Model.CanFormatInline, Model.Bold),
-            Tool("ItalicButton", "기울임   Ctrl+I", () => Model.Toggle(Mark.Italic), Model.CanFormatInline, Model.Italic),
-            Tool("UnderlineButton", "밑줄   Ctrl+U", () => Model.Toggle(Mark.Underline), Model.CanFormatInline, Model.Underline),
-            Tool("StrikeButton", "취소선   Ctrl+Shift+X", () => Model.Toggle(Mark.Strike), Model.CanFormatInline, Model.Strike),
-            Tool("HighlightButton", "하이라이트   Ctrl+Shift+H", () => Model.Toggle(Mark.Highlight), Model.CanFormatInline, Model.Highlight),
-            Tool("CodeButton", "인라인 코드   Ctrl+E", () => Model.Toggle(Mark.Code), Model.CanFormatInline, Model.InlineCode));
+            Tool("BoldButton", $"굵게   {ShortcutLabel.Primary("B")}", () => Model.Toggle(Mark.Bold), Model.CanFormatInline, Model.Bold),
+            Tool("ItalicButton", $"기울임   {ShortcutLabel.Primary("I")}", () => Model.Toggle(Mark.Italic), Model.CanFormatInline, Model.Italic),
+            Tool("UnderlineButton", $"밑줄   {ShortcutLabel.Primary("U")}", () => Model.Toggle(Mark.Underline), Model.CanFormatInline, Model.Underline),
+            Tool("StrikeButton", $"취소선   {ShortcutLabel.Primary("X", shift: true)}", () => Model.Toggle(Mark.Strike), Model.CanFormatInline, Model.Strike),
+            Tool("HighlightButton", $"하이라이트   {ShortcutLabel.Primary("H", shift: true)}", () => Model.Toggle(Mark.Highlight), Model.CanFormatInline, Model.Highlight),
+            Tool("CodeButton", $"인라인 코드   {ShortcutLabel.Primary("E")}", () => Model.Toggle(Mark.Code), Model.CanFormatInline, Model.InlineCode));
     }
 
     private Node Toolbar() => Box("row toolbar",
-        Tool("UndoButton", "실행 취소   Ctrl+Z", Model.Undo, Model.CanUndo),
-        Tool("RedoButton", "다시 실행   Ctrl+Shift+Z", Model.Redo, Model.CanRedo),
+        Tool("UndoButton", $"실행 취소   {ShortcutLabel.Primary("Z")}", Model.Undo, Model.CanUndo),
+        Tool("RedoButton", $"다시 실행   {ShortcutLabel.Primary("Z", shift: true)}", Model.Redo, Model.CanRedo),
         Box("separator"),
         Tool("ParagraphButton", "문단 스타일", () => OpenPanel("Styles", "Body"), Model.CanChangeParagraph),
         Tool("BulletButton", "글머리 목록", () => Model.ToggleBlock(Kind.Bullet), Model.CanChangeParagraph, Model.Bullet),

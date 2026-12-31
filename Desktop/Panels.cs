@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
         return id switch
         {
             "Link" => new("링크", Model.EditLink, Model.CanEditLink, Model.LinkAction,
-                OperatingSystem.IsMacOS() ? "⌘+K" : "Ctrl+K"),
+                ShortcutLabel.Primary("K")),
             "Image" => new("이미지", Model.ImageCommand, !Model.InSummary, ImageCaption()),
             "Table" => new("표", ShowTableTools, Model.CanUseTable,
                 Model.InTable ? "표 편집" : selected && Model.CanUseTable ? "표로 교체" : null),
