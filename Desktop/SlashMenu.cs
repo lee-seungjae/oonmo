@@ -27,7 +27,7 @@ internal sealed partial class MainWindow
         new("Quote", "인용문", ">", "quote", Kind.Quote),
         AlertGroup,
         .. AlertCommands,
-        new("Code", "코드 블록", "``` + Enter", "code", Kind.Code),
+        new("Code", "코드 블록", "``` + Enter/스페이스", "code", Kind.Code),
         new("Rule", "구분선", "---", "divider rule hr", Kind.Rule),
         new("Table", "표", "", "table 테이블"),
         new("Details", "접기", "", "details summary toggle 접기 블록"),

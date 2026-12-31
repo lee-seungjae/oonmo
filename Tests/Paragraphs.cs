@@ -434,8 +434,25 @@ static class Paragraphs
         soft.Enter(lineBreak: true);
         Eq(soft.Doc.Text, "```cs\n", "Shift+Enter는 줄바꿈만 입력");
         var sentence = Type("```int x = 1;");
-        sentence.Enter();
-        Eq(sentence.Doc.Blocks[0].Text, "```int x = 1;", "여러 단어를 언어 이름으로 소비하지 않음");
+        Eq((sentence.Current.Kind, sentence.Current.Language, sentence.Doc.Text),
+            (Kind.Code, "int", "x = 1;"), "첫 단어 뒤 스페이스에서 코드 블록으로 변환");
+        foreach (string input in new[] { "``` ", "```csharp " })
+        {
+            var spaced = Type(input);
+            Eq((spaced.Current.Kind, spaced.Current.Language, spaced.Doc.Text),
+                (Kind.Code, input[3..].Trim(), ""), "스페이스로 코드 블록 변환");
+            spaced.Undo();
+            Eq(spaced.Doc.Text, input, "스페이스 변환 실행 취소");
+            spaced.Redo();
+            Eq(spaced.Current.Kind, Kind.Code, "스페이스 변환 다시 실행");
+        }
+        var middle = Type("```cs기존글");
+        middle.Move(5);
+        middle.Insert(" ");
+        Eq((middle.Current.Kind, middle.Doc.Text), (Kind.Body, "```cs 기존글"), "뒤에 글이 있으면 스페이스로 변환하지 않음");
+        var nestedSpaced = Type("- ```py ");
+        Eq((nestedSpaced.Current.Kind, nestedSpaced.Current.Language, nestedSpaced.Current.IsList),
+            (Kind.Code, "py", true), "목록 안 스페이스 코드 블록 변환");
     }
 
     private static void FencedCode()
