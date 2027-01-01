@@ -78,6 +78,7 @@ internal sealed partial class MainWindow : WindowView
                 var caret = Surface.GetCaretRect();
                 if (caret.Bottom <= 0 || caret.Top >= Surface.Bounds.Height) CloseSlash();
             }
+            ShowScrollBar();
             Refresh();
         };
         Window.Activated += _ => { Model.CheckDisk(); InstallMenu(); };
@@ -128,6 +129,7 @@ internal sealed partial class MainWindow : WindowView
     {
         if (Window.Host is { } host) host.Root.Input.PreviewKeyDown -= Shortcut;
         tooltipDelay?.Dispose();
+        scrollBarFade?.Dispose();
         lifetime.Cancel();
         lifetime.Dispose();
         Model.EditorChanged -= Surface.OnEditorChanged;
@@ -254,6 +256,31 @@ internal sealed partial class MainWindow : WindowView
     }
 
     private (float Y, float Offset)? drag;
+    private bool scrollBarActive;
+    private IDisposable? scrollBarFade;
+
+    // 맥 시스템 설정이 스크롤할 때만 보기(Overlay)면 스크롤 중과 직후, 막대에 손을 올렸을 때만 보인다.
+    private bool OverlayScrollBar => OperatingSystem.IsMacOS() && Window.Host is { } host &&
+        host.Window.PreferredScrollbarStyle == ScrollbarStyle.Overlay;
+
+    internal static bool ScrollBarShown(bool overlay, bool active) => !overlay || active;
+
+    private void ShowScrollBar(bool hold = false)
+    {
+        if (!OverlayScrollBar) return;
+        scrollBarFade?.Dispose();
+        scrollBarFade = null;
+        if (!scrollBarActive) { scrollBarActive = true; Refresh(); }
+        if (hold || Root?.Clock is not { } clock) return;
+        scrollBarFade = clock.Schedule(TimeSpan.FromMilliseconds(800), () =>
+        {
+            scrollBarFade = null;
+            if (drag != null) return;
+            scrollBarActive = false;
+            Refresh();
+        });
+    }
+
     private Node ScrollBar()
     {
         float view = Surface.Bounds.Height, max = Surface.ScrollMaximum;
@@ -263,7 +290,8 @@ internal sealed partial class MainWindow : WindowView
         var thumb = new Div
         {
             Id = "Thumb", Class = "thumb", AriaLabel = "문서 스크롤",
-            Style = FormattableString.Invariant($"top:{top}px;height:{height}px;"),
+            Style = FormattableString.Invariant(
+                $"top:{top}px;height:{height}px;opacity:{(ScrollBarShown(OverlayScrollBar, scrollBarActive || drag != null) ? 1 : 0)};"),
             OnPointerDown = e =>
             {
                 drag = (e.Position.Y, Surface.ScrollOffset);
@@ -274,12 +302,14 @@ internal sealed partial class MainWindow : WindowView
             {
                 if (drag is { } from) Surface.ScrollOffset = from.Offset + (e.Position.Y - from.Y) * max / range;
             },
-            OnPointerUp = e => { drag = null; e.CurrentTarget!.ReleasePointerCapture(e.PointerId); },
-            OnPointerCancel = _ => drag = null
+            OnPointerUp = e => { drag = null; e.CurrentTarget!.ReleasePointerCapture(e.PointerId); ShowScrollBar(); },
+            OnPointerCancel = _ => { drag = null; ShowScrollBar(); }
         };
         return new Div
         {
             Id = "DocumentScroll", Class = "track", Key = "scroll", Children = { thumb },
+            OnPointerEnter = _ => ShowScrollBar(hold: true),
+            OnPointerLeave = _ => ShowScrollBar(),
             OnPointerDown = e =>
             {
                 Surface.ScrollOffset += e.Position.Y < Surface.Bounds.Top + top ? -view : view;

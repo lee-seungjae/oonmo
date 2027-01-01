@@ -3,6 +3,13 @@ using static Checks;
 
 static class MacMenuTests
 {
+    public static void Model()
+    {
+        Eq(MainWindow.ScrollBarShown(overlay: false, active: false), true, "항상 표시 설정에서는 스크롤바가 보임");
+        Eq(MainWindow.ScrollBarShown(overlay: true, active: false), false, "스크롤할 때만 보기에서는 평소에 숨김");
+        Eq(MainWindow.ScrollBarShown(overlay: true, active: true), true, "스크롤 중에는 스크롤바가 보임");
+    }
+
     public static void Window(MainWindow window, Action<string> open)
     {
         open("메뉴 본문");

@@ -299,7 +299,7 @@ internal abstract partial class WindowView : Component
         .find button { font-size:13px; }
         .cell { flex:1;height:25px;border-radius:3px;padding:0;border:1px solid #d7e3df; }
         .track { position:absolute;right:0;top:0;bottom:0;width:13px; }
-        .thumb { position:absolute;right:2px;width:8px;background:#c3d1cd;border-radius:4px;cursor:pointer; }
+        .thumb { position:absolute;right:2px;width:8px;background:#c3d1cd;border-radius:4px;cursor:pointer;transition:opacity .25s; }
         .thumb:hover { background:#91a7a1; }
         """);
 }

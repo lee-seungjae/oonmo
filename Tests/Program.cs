@@ -56,6 +56,7 @@ MarkdownLabels.Model();
 FootnoteTests.Model();
 WordEditing.Model();
 MacTextKeysTests.Model();
+MacMenuTests.Model();
 Formatting.Model();
 Deletion.Run();
 TypingHistory.Model();
