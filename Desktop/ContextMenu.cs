@@ -6,7 +6,7 @@ internal sealed partial class MainWindow
     private string? contextLink;
 
     private sealed record ContextItem(string Id, string Text, Action Run,
-        bool Enabled = true, bool Picked = false, bool SeparatorBefore = false);
+        bool Enabled = true, bool Picked = false, bool SeparatorBefore = false, string? Shortcut = null);
 
     private void ShowContextMenu(Point point, string? link)
     {
@@ -22,31 +22,30 @@ internal sealed partial class MainWindow
         void Run(Action action) { Dismiss(); action(); }
         var items = new List<ContextItem>
         {
-            new("ContextCut", $"잘라내기   {ShortcutLabel.Primary("X")}",
-                () => Run(() => Model.Copy(cut: true)), selection),
-            new("ContextCopy", $"복사   {ShortcutLabel.Primary("C")}",
-                () => Run(() => Model.Copy(cut: false)), selection),
-            new("ContextPaste", $"붙여넣기   {ShortcutLabel.Primary("V")}",
-                () => Run(() => Model.Paste(false))),
-            new("ContextSelectAll", $"전체 선택   {ShortcutLabel.Primary("A")}",
-                () => Run(() => editor.Select(0, Surface.Length))),
-            new("ContextBold", $"굵게   {ShortcutLabel.Primary("B")}",
-                () => Run(() => Model.Toggle(Mark.Bold)), Model.CanFormatInline, Model.Bold,
-                SeparatorBefore: true),
-            new("ContextItalic", $"기울임   {ShortcutLabel.Primary("I")}",
-                () => Run(() => Model.Toggle(Mark.Italic)), Model.CanFormatInline, Model.Italic),
+            new("ContextCut", "잘라내기", () => Run(() => Model.Copy(cut: true)), selection,
+                Shortcut: ShortcutLabel.Primary("X")),
+            new("ContextCopy", "복사", () => Run(() => Model.Copy(cut: false)), selection,
+                Shortcut: ShortcutLabel.Primary("C")),
+            new("ContextPaste", "붙여넣기", () => Run(() => Model.Paste(false)),
+                Shortcut: ShortcutLabel.Primary("V")),
+            new("ContextSelectAll", "전체 선택", () => Run(() => editor.Select(0, Surface.Length)),
+                Shortcut: ShortcutLabel.Primary("A")),
+            new("ContextBold", "굵게", () => Run(() => Model.Toggle(Mark.Bold)), Model.CanFormatInline,
+                Model.Bold, SeparatorBefore: true, Shortcut: ShortcutLabel.Primary("B")),
+            new("ContextItalic", "기울임", () => Run(() => Model.Toggle(Mark.Italic)),
+                Model.CanFormatInline, Model.Italic, Shortcut: ShortcutLabel.Primary("I")),
         };
         if (contextLink != null)
         {
             string link = contextLink;
             items.Add(new("ContextOpenLink", "링크 열기", () => Run(() => Model.OpenLink(link)),
                 SeparatorBefore: true));
-            items.Add(new("ContextEditLink", $"링크 편집   {ShortcutLabel.Primary("K")}",
-                () => Run(Model.EditLink), Model.CanEditLink));
+            items.Add(new("ContextEditLink", "링크 편집", () => Run(Model.EditLink), Model.CanEditLink,
+                Shortcut: ShortcutLabel.Primary("K")));
         }
         else
-            items.Add(new("ContextEditLink", $"{Model.LinkAction ?? "링크 삽입"}   {ShortcutLabel.Primary("K")}",
-                () => Run(Model.EditLink), Model.CanEditLink, SeparatorBefore: true));
+            items.Add(new("ContextEditLink", Model.LinkAction ?? "링크 삽입", () => Run(Model.EditLink),
+                Model.CanEditLink, SeparatorBefore: true, Shortcut: ShortcutLabel.Primary("K")));
         if (Model.InTable)
             items.Add(new("ContextTable", "표 편집", ShowTableTools));
         if (editor.SelectedImage != null)
@@ -73,8 +72,11 @@ internal sealed partial class MainWindow
         foreach (var item in ContextItems())
         {
             if (item.SeparatorBefore) box.Children.Add(Box("menu-rule"));
-            box.Children.Add(ActionButton(item.Id, item.Text, item.Run, item.Enabled,
-                "slash-item", item.Picked));
+            var button = ActionButton(item.Id, "", item.Run, item.Enabled, "slash-item", item.Picked);
+            button.AriaLabel = item.Shortcut == null ? item.Text : $"{item.Text} {item.Shortcut}";
+            button.Children.Add(Box("menu-label", item.Text));
+            if (item.Shortcut != null) button.Children.Add(Box("menu-shortcut", item.Shortcut));
+            box.Children.Add(button);
         }
     }
 
