@@ -5,6 +5,11 @@ internal static class ToolbarTooltips
 {
     internal static void Window(MainWindow window)
     {
+        Eq(ShortcutLabel.Format("B", shift: false, alt: false, mac: true), "⌘B", "맥 단축키 표시");
+        Eq(ShortcutLabel.Format("X", shift: true, alt: false, mac: true), "⇧⌘X", "맥 Shift 단축키 표시");
+        Eq(ShortcutLabel.Format("F", shift: false, alt: true, mac: true), "⌥⌘F", "맥 Option 단축키 표시");
+        Eq(ShortcutLabel.Format("B", shift: false, alt: false, mac: false), "Ctrl+B", "윈도우 단축키 표시");
+        Eq(ShortcutLabel.Format("X", shift: true, alt: false, mac: false), "Ctrl+Shift+X", "윈도우 Shift 단축키 표시");
         var root = window.Host.Root;
         var clock = new ManualUIClock();
         var original = root.Clock;
@@ -30,7 +35,8 @@ internal static class ToolbarTooltips
             Advance(299);
             Hidden("스쳐 지나간 버튼의 예약 취소와 새 버튼의 표시 지연");
             Advance(1);
-            Eq(Tip().TextContent, "기울임   Ctrl+I", "300ms 뒤 마지막으로 가리킨 버튼의 툴팁 표시");
+            Eq(Tip().TextContent, OperatingSystem.IsMacOS() ? "기울임   ⌘I" : "기울임   Ctrl+I",
+                "300ms 뒤 마지막으로 가리킨 버튼의 툴팁 표시");
             Eq(window.Get("StatusLabel").TextContent, error, "오류 메시지 위에 도구 설명을 덮어쓰지 않음");
             Move("ParagraphButton");
             Hidden("다른 버튼으로 이동하는 즉시 이전 툴팁 숨김");
@@ -51,7 +57,7 @@ internal static class ToolbarTooltips
                     ? box.Left - anchor.Right : anchor.Left - box.Right;
                 Eq(Math.Abs(gap - 6) <= 1, true, $"{id} 오른쪽부터 배치하고 공간이 부족하면 왼쪽으로 전환");
             }
-            Eq(Tip().TextContent, OperatingSystem.IsMacOS() ? "본문 · 소스 전환   ⌘+/" : "본문 · 소스 전환   Ctrl+/",
+            Eq(Tip().TextContent, OperatingSystem.IsMacOS() ? "본문 · 소스 전환   ⌘/" : "본문 · 소스 전환   Ctrl+/",
                 "편집 모드 전환 단축키 안내");
             Move("BoldButton");
             Advance(300);

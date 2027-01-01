@@ -55,6 +55,8 @@ ReferenceLinks.Run();
 MarkdownLabels.Model();
 FootnoteTests.Model();
 WordEditing.Model();
+MacTextKeysTests.Model();
+MacMenuTests.Model();
 Formatting.Model();
 Deletion.Run();
 TypingHistory.Model();
@@ -159,7 +161,7 @@ RunDesktop((lifetime, window) =>
         Eq(window.Get("BoldButton").States.HasFlag(PseudoStates.Hover), true, "real toolbar control receives hover");
         WaitForUi(() => window.Visible("ToolbarTooltip"));
         var tip = window.Get("ToolbarTooltip");
-        Eq(tip.TextContent, "굵게   Ctrl+B", "굵게 버튼의 기능과 단축키 표시");
+        Eq(tip.TextContent, OperatingSystem.IsMacOS() ? "굵게   ⌘B" : "굵게   Ctrl+B", "굵게 버튼의 기능과 단축키 표시");
         Eq(window.Get("StatusLabel").TextContent, status, "툴팁을 읽는 동안 저장 상태 유지");
         var bounds = tip.GetBoundingClientRect();
         var anchor = window.Get("BoldButton").GetBoundingClientRect();
@@ -279,7 +281,8 @@ RunDesktop((lifetime, window) =>
     Eq(window.Get("ItalicButton").HasClass("linked"), false, "keyboard undo updates the toolbar");
     window.MouseMove(Center(window.Get("NewButton")));
     WaitForUi(() => window.Visible("ToolbarTooltip"));
-    Eq(window.Get("ToolbarTooltip").TextContent, "새 문서   Ctrl+N", "상단 새 문서 버튼에도 툴팁 표시");
+    Eq(window.Get("ToolbarTooltip").TextContent,
+        OperatingSystem.IsMacOS() ? "새 문서   ⌘N" : "새 문서   Ctrl+N", "상단 새 문서 버튼에도 툴팁 표시");
     window.Model.Blank();
     Text("#"); Text(" ");
     Eq(workspace.Editor.Current.Kind, Kind.H1, "live heading");
@@ -664,6 +667,8 @@ RunDesktop((lifetime, window) =>
     Links.Window(window, Open, Key, ctrl);
     Search.Window(window, Open, Key, ctrl);
     WordEditing.Window(window, Open, Key, ctrl);
+    MacTextKeysTests.Window(window, Open);
+    MacMenuTests.Window(window, Open);
     Formatting.Window(window, Open, Key, ctrl);
     SourceEditing.Window(window, files, Key, ctrl);
     TypingHistory.Window(window, Open, Key, ctrl);

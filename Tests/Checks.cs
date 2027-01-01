@@ -3,6 +3,11 @@ using Oonmo;
 static class Checks
 {
     public static int Count { get; private set; }
+    // 바꾸기 열기 단축키는 맥에서만 ⌥⌘F이고 나머지는 Ctrl+H다.
+    public static PhysicalKey ReplaceKey => OperatingSystem.IsMacOS() ? PhysicalKey.KeyF : PhysicalKey.KeyH;
+    public static KeyModifiers ReplaceModifiers => OperatingSystem.IsMacOS()
+        ? KeyModifiers.Alt | KeyModifiers.Meta
+        : KeyModifiers.Control;
     public static void Eq<T>(T actual, T expected, string what)
     {
         if (!EqualityComparer<T>.Default.Equals(expected, actual))

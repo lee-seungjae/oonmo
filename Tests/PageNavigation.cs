@@ -69,7 +69,7 @@ static class PageNavigation
         Eq(table.Row > 4 && table.Current.Cell?.Column == 1, true, "긴 표 안에서 한 화면 아래의 같은 열로 이동");
 
         open(text);
-        key(PhysicalKey.KeyH, ctrl);
+        key(ReplaceKey, ReplaceModifiers);
         view.Focus();
         var bar = window.Get("FindBar").GetBoundingClientRect();
         Down();

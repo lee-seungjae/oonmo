@@ -27,6 +27,8 @@ internal sealed class DocumentWindows(Func<RemoteImageSource> images, string? re
     private MainWindow Create(bool first = false) =>
         new(images(), recoveryFolder, trace, this) { CheckRecovery = first };
 
+    internal IReadOnlyList<MainWindow> All => windows;
+
     internal void Register(MainWindow view)
     {
         windows.Add(view);
@@ -58,7 +60,7 @@ internal sealed class DocumentWindows(Func<RemoteImageSource> images, string? re
 
     internal MainWindow? Find(string path) => windows.FirstOrDefault(w => w.Model.OwnsPath(path));
 
-    private static void Activate(MainWindow view)
+    internal static void Activate(MainWindow view)
     {
         var window = view.Window;
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;

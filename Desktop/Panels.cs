@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
         return id switch
         {
             "Link" => new("링크", Model.EditLink, Model.CanEditLink, Model.LinkAction,
-                OperatingSystem.IsMacOS() ? "⌘+K" : "Ctrl+K"),
+                ShortcutLabel.Primary("K")),
             "Image" => new("이미지", Model.ImageCommand, !Model.InSummary, ImageCaption()),
             "Table" => new("표", ShowTableTools, Model.CanUseTable,
                 Model.InTable ? "표 편집" : selected && Model.CanUseTable ? "표로 교체" : null),
@@ -227,6 +227,7 @@ internal sealed partial class MainWindow
         var anchor = panel switch
         {
             "PropertyMenu" => propertyAnchor,
+            "ContextMenu" => contextAnchor,
             "AlertMenu" => alertAnchor,
             "Styles" => Find("ParagraphButton")!.GetBoundingClientRect(),
             "Languages" => Find("LanguageButton")!.GetBoundingClientRect(),
@@ -237,6 +238,7 @@ internal sealed partial class MainWindow
         var (w, h) = panel switch
         {
             "PropertyMenu" => (205, 292),
+            "ContextMenu" => (224, ContextItems().Count * 32 + 24),
             "AlertMenu" => (198, 206),
             "Insert" => (232, 0),
             "Languages" => (248, 0),
@@ -295,6 +297,7 @@ internal sealed partial class MainWindow
                 break;
             case "Table": TableTools(box); break;
             case "PropertyMenu": PropertyMenu(box); break;
+            case "ContextMenu": ContextMenu(box); break;
             case "AlertMenu": AlertMenu(box); break;
         }
         return box;
@@ -326,6 +329,7 @@ internal sealed partial class MainWindow
     private void PanelKey(KeyEvent e)
     {
         if (e.PhysicalKey == PhysicalKey.Escape) Dismiss();
+        else if (panel == "ContextMenu" && ContextMenuKey(e)) { }
         else if (panel == "Languages" && e.PhysicalKey is PhysicalKey.Enter or PhysicalKey.NumpadEnter)
         {
             if (languages.Length > 0) ChooseLanguage(languages[languageIndex]);

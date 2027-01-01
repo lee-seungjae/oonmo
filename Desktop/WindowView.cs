@@ -278,6 +278,8 @@ internal abstract partial class WindowView : Component
         .popup { position:absolute;display:flex;flex-direction:column;background:white;border:1px solid #d5dfdb;
             box-shadow:0 5px 20px #173e3424;border-radius:9px;padding:12px;gap:6px;z-index:4; }
         .menu button { justify-content:flex-start; }
+        .menu-label { flex:1;text-align:left; }
+        .menu-shortcut { margin-left:24px;color:#7d8f8b;font-size:12px; }
         .slash-menu { padding:6px;gap:0;overflow-y:auto; }
         .slash-item { flex:0 0 32px;flex-direction:row;gap:10px;padding:0 12px 0 8px;background:transparent; }
         @media (max-height:474px) {
@@ -299,7 +301,7 @@ internal abstract partial class WindowView : Component
         .find button { font-size:13px; }
         .cell { flex:1;height:25px;border-radius:3px;padding:0;border:1px solid #d7e3df; }
         .track { position:absolute;right:0;top:0;bottom:0;width:13px; }
-        .thumb { position:absolute;right:2px;width:8px;background:#c3d1cd;border-radius:4px;cursor:pointer; }
+        .thumb { position:absolute;right:2px;width:8px;background:#c3d1cd;border-radius:4px;cursor:pointer;transition:opacity .25s; }
         .thumb:hover { background:#91a7a1; }
         """);
 }

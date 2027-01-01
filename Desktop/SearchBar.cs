@@ -12,8 +12,28 @@ internal sealed partial class MainWindow
         });
     }
 
-    private static bool IsSearchShortcut(KeyEvent e) => e.HasPrimaryModifier &&
-        (e.PhysicalKey == PhysicalKey.KeyF || e.PhysicalKey == PhysicalKey.KeyH && !e.Modifiers.HasFlag(KeyModifiers.Shift));
+    internal enum SearchShortcut { None, Find, Replace, Next, Previous }
+
+    // 맥에서 ⌘H는 앱 숨기기라 바꾸기는 ⌥⌘F로 열고, 다음/이전 찾기는 ⌘G/⇧⌘G를 쓴다.
+    internal static SearchShortcut ClassifySearchShortcut(PhysicalKey key, KeyModifiers modifiers, bool mac)
+    {
+        bool shift = modifiers.HasFlag(KeyModifiers.Shift);
+        if (key == PhysicalKey.F3 && modifiers is KeyModifiers.None or KeyModifiers.Shift)
+            return shift ? SearchShortcut.Previous : SearchShortcut.Next;
+        if (!modifiers.HasFlag(mac ? KeyModifiers.Meta : KeyModifiers.Control))
+            return SearchShortcut.None;
+        if (mac)
+        {
+            if (key == PhysicalKey.KeyF)
+                return modifiers.HasFlag(KeyModifiers.Alt) ? SearchShortcut.Replace : SearchShortcut.Find;
+            if (key == PhysicalKey.KeyG && !modifiers.HasFlag(KeyModifiers.Alt))
+                return shift ? SearchShortcut.Previous : SearchShortcut.Next;
+            return SearchShortcut.None;
+        }
+        if (key == PhysicalKey.KeyF) return SearchShortcut.Find;
+        if (key == PhysicalKey.KeyH && !shift) return SearchShortcut.Replace;
+        return SearchShortcut.None;
+    }
 
     private void SearchKey(KeyEvent e)
     {
@@ -21,12 +41,13 @@ internal sealed partial class MainWindow
         bool query = Field("QueryBox")?.IsFocused == true;
         bool replace = Field("ReplacementBox")?.IsFocused == true;
         if (!Surface.IsFocused && Find("FindBar")?.States.HasFlag(PseudoStates.FocusWithin) != true) return;
-        if (IsSearchShortcut(e))
-            ShowSearch(e.PhysicalKey == PhysicalKey.KeyH);
-        else if (e.PhysicalKey == PhysicalKey.F3 && e.Modifiers is KeyModifiers.None or KeyModifiers.Shift)
+        var shortcut = ClassifySearchShortcut(e.PhysicalKey, e.Modifiers, OperatingSystem.IsMacOS());
+        if (shortcut is SearchShortcut.Find or SearchShortcut.Replace)
+            ShowSearch(shortcut == SearchShortcut.Replace);
+        else if (shortcut is SearchShortcut.Next or SearchShortcut.Previous)
         {
             if (s.Query.Length == 0) ShowSearch(false);
-            else if (e.Modifiers == KeyModifiers.Shift) s.Previous();
+            else if (shortcut == SearchShortcut.Previous) s.Previous();
             else s.Next();
         }
         else if (s.IsOpen && e.PhysicalKey == PhysicalKey.Escape) s.Close();

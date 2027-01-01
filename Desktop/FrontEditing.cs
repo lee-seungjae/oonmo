@@ -104,8 +104,9 @@ internal sealed partial class MainWindow
             }
         }
         else if (e.PhysicalKey is PhysicalKey.Enter or PhysicalKey.NumpadEnter && !shift) FinishProperty();
-        else if (IsSearchShortcut(e) || e.HasPrimaryModifier && e.PhysicalKey is PhysicalKey.KeyS or PhysicalKey.Slash
-            or PhysicalKey.KeyW or PhysicalKey.KeyN or PhysicalKey.KeyO)
+        else if (ClassifySearchShortcut(e.PhysicalKey, e.Modifiers, OperatingSystem.IsMacOS()) != SearchShortcut.None ||
+            e.HasPrimaryModifier && e.PhysicalKey is PhysicalKey.KeyS or PhysicalKey.Slash
+                or PhysicalKey.KeyW or PhysicalKey.KeyN or PhysicalKey.KeyO)
         {
             if (FinishProperty())
             {
