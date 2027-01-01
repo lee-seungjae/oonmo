@@ -9,6 +9,7 @@ internal sealed partial class MainWindow : WindowView
     private bool discard;
     private string? panel;
     private readonly PointerTrace? tracePointer;
+    private readonly DocumentWindows documentWindows;
     private readonly CancellationTokenSource lifetime = new();
 
     internal MainWindow() : this(RemoteImageSource.ForUser()) { }
@@ -22,6 +23,7 @@ internal sealed partial class MainWindow : WindowView
         Window.TitleBarInsetsChanged += _ => Refresh();
         if (trace) tracePointer = new(Window);
         windows ??= new DocumentWindows(RemoteImageSource.ForUser, recoveryFolder, trace);
+        documentWindows = windows;
         Model = new MainWindowViewModel(new DocumentDialogs(this),
             uri => Host.Platform.Launcher?.LaunchUriAsync(uri) ?? Task.FromResult(false),
             table => Dialog<TablePasteChoice>(new TablePasteDialog(table)),
@@ -39,12 +41,14 @@ internal sealed partial class MainWindow : WindowView
                 if (Window.Title != title) Window.Title = title;
             }
             Refresh();
+            UpdateMenu();
         };
         Model.Search.PropertyChanged += (_, _) => Refresh();
         Model.BeforeCommand += Surface.PrepareCommand;
         Model.BeforeCommand += CloseSlash;
         Model.EditorChanged += Surface.OnEditorChanged;
         Model.EditorChanged += FilterSlash;
+        Model.EditorChanged += UpdateMenu;
         Surface.SlashTyped += BeginSlash;
         Model.RemoteImagesChanged += Surface.ResetRemoteImages;
         Model.LinkRequested += ShowLinkEditor;
@@ -75,7 +79,7 @@ internal sealed partial class MainWindow : WindowView
             }
             Refresh();
         };
-        Window.Activated += _ => Model.CheckDisk();
+        Window.Activated += _ => { Model.CheckDisk(); InstallMenu(); };
         Window.Deactivated += _ =>
         {
             CloseSlash();
@@ -103,6 +107,7 @@ internal sealed partial class MainWindow : WindowView
     {
         // 포커스가 어디에 있든(오류 페이지를 클릭한 뒤 등) 단축키가 닿게 창 전체에서 받는다.
         Host.Root.Input.PreviewKeyDown += Shortcut;
+        InstallMenu();
         Model.Clipboard = Host.Root.Input.Clipboard;
         Model.ClipboardOwner = Window.TryGetPlatformHandle()?.Handle ?? 0;
         Host.Root.LayoutCompleted += _ =>
