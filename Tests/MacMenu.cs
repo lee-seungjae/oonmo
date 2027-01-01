@@ -24,5 +24,30 @@ static class MacMenuTests
         find[0].RaiseClick();
         Eq(window.Model.Search.IsOpen, true, "메뉴 찾기가 찾기 창을 엶");
         window.Model.Search.Close();
+
+        // 본문 우클릭 메뉴는 선택을 유지하고 위치에 맞는 항목을 붙인다.
+        open("첫째 둘째 [링크](https://example.org) 끝");
+        var editor = window.Model.Editor;
+        editor.Select(3, 5);
+        Point At(int position)
+        {
+            var box = window.Surface.GetTextBounds(position, 1);
+            return ToWindow(window.Surface, box.Center);
+        }
+        window.RightClick(At(3));
+        Eq(window.Visible("ContextMenu"), true, "선택 영역 우클릭으로 메뉴 표시");
+        Eq(editor.SelectedText, "둘째", "우클릭해도 선택 유지");
+        if (Environment.GetEnvironmentVariable("OONMO_MENU_IMAGE") is { } image)
+        {
+            using var shot = window.Capture();
+            PngCodec.Save(shot, image);
+        }
+        window.Click("ContextBold");
+        Eq(Markdown.Write(editor.Doc).Contains("**둘째**"), true, "메뉴 굵게 적용");
+        Eq(window.Visible("ContextMenu"), false, "항목을 고르면 메뉴 닫힘");
+        window.RightClick(At(6));
+        Eq(window.Visible("ContextOpenLink"), true, "링크 위에서는 링크 열기 항목 표시");
+        window.KeyDown(PhysicalKey.Escape);
+        Eq(window.Visible("ContextMenu"), false, "Esc로 메뉴 닫힘");
     }
 }

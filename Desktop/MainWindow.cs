@@ -66,6 +66,7 @@ internal sealed partial class MainWindow : WindowView
             else Model.EditLabel((label, apply) => Dialog<bool>(new LabelDialog(label, apply)));
         };
         Surface.PropertyPressed += PropertyPressed;
+        Surface.ContextRequested += ShowContextMenu;
         Model.ImageRequested += () => Model.EditImage(image =>
             Dialog<DocumentImage?>(new ImageDialog(image, Model.ImageDirectory, Model.Dialogs, Model.RemoteImages)));
         Model.Search.FocusEditor += Surface.Focus;

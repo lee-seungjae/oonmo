@@ -44,6 +44,7 @@ public sealed partial class EditorSurface
     private Point Local(Point window) => window - Bounds.TopLeft;
     internal event Action? ScrollChanged;
     internal event Action? SlashTyped;
+    internal event Action<Point, string?>? ContextRequested;
 
     internal void CommitText(string text)
     {
@@ -284,6 +285,38 @@ public sealed partial class EditorSurface
         if (pressedPointer != null) CancelPointer();
         EnsureRows();
         if (e.Button is PointerButtons.Left or PointerButtons.Right && FrontPressed(e)) return;
+        // 맥의 Control+클릭도 우클릭과 같은 메뉴를 연다.
+        bool context = e.Button == PointerButtons.Right ||
+            OperatingSystem.IsMacOS() && e.Button == PointerButtons.Left && e.Modifiers == KeyModifiers.Control;
+        if (context)
+        {
+            var at = Local(e.Position);
+            Focus();
+            ime.Finish();
+            preferredX = null;
+            string? link = LinkAt(at);
+            if (FigureAt(at) is int figure)
+            {
+                var row = rows[figure];
+                Editor.Select(row.Start, row.Start + row.Block.Length);
+            }
+            else if (ObjectAt(at) is int obj)
+            {
+                if (!(Editor.HasSelection && obj >= Editor.Start && obj < Editor.End))
+                    Editor.Select(obj, obj + 1);
+            }
+            else
+            {
+                int pos = Hit(at, out bool trailing);
+                if (!(Editor.HasSelection && pos >= Editor.Start && pos <= Editor.End))
+                    MoveVisualCaret(pos, extend: false, trailing, at);
+            }
+            ContextRequested?.Invoke(e.Position, link);
+            // 연 메뉴가 같은 이벤트의 버블링으로 곧바로 닫히지 않게 한다.
+            e.StopPropagation();
+            e.PreventDefault();
+            return;
+        }
         if (e.Button != PointerButtons.Left) return;
         var point = Local(e.Position);
         if (BeginSlide(point, e.PointerId)) { e.PreventDefault(); return; }
