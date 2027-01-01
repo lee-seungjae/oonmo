@@ -478,6 +478,59 @@ public sealed partial class EditorSurface
             Editor.Check(hit.Index, hit.Level);
     }
 
+    internal void DeleteToLineEdge(bool end, bool kill = false)
+    {
+        if (Editor.HasSelection || Editor.Current.IsFigure)
+        {
+            Editor.Delete(!end);
+            return;
+        }
+        int target = LineEdge(end, document: false).Target;
+        if (target == Editor.Caret)
+        {
+            // ⌃K는 줄 끝에 있으면 줄바꿈까지 지워 다음 줄을 끌어올린다.
+            if (kill && Editor.Caret < Length && Editor.Doc.Text[Editor.Caret] == '\n') Editor.Delete(false);
+            return;
+        }
+        Editor.Select(Math.Min(Editor.Caret, target), Math.Max(Editor.Caret, target));
+        Editor.Insert("");
+    }
+
+    internal void RunMacTextKey(MacTextKey action, bool extend)
+    {
+        void Step(bool right, bool byWord)
+        {
+            if (!extend && Editor.HasSelection) Editor.Move(right ? Editor.End : Editor.Start);
+            else Editor.Move(Editor.Step(right, byWord), extend);
+        }
+        switch (action)
+        {
+            case MacTextKey.LineStart: MoveToEdge(end: false, document: false, extend); break;
+            case MacTextKey.LineEnd: MoveToEdge(end: true, document: false, extend); break;
+            case MacTextKey.DocumentStart: MoveToEdge(end: false, document: true, extend); break;
+            case MacTextKey.DocumentEnd: MoveToEdge(end: true, document: true, extend); break;
+            case MacTextKey.ParagraphStart:
+                MoveVisualCaret(Editor.Doc.Start(Editor.Row), extend, trailing: false);
+                break;
+            case MacTextKey.ParagraphEnd:
+                MoveVisualCaret(Editor.Doc.Start(Editor.Row) + Editor.Current.Length, extend, trailing: true);
+                break;
+            case MacTextKey.WordLeft: Step(right: false, byWord: true); break;
+            case MacTextKey.WordRight: Step(right: true, byWord: true); break;
+            case MacTextKey.CharLeft: Step(right: false, byWord: false); break;
+            case MacTextKey.CharRight: Step(right: true, byWord: false); break;
+            case MacTextKey.LineUp: MoveVertical(down: false, extend: false); break;
+            case MacTextKey.LineDown: MoveVertical(down: true, extend: false); break;
+            case MacTextKey.WordDeleteBackward: Editor.Delete(true, byWord: true); break;
+            case MacTextKey.WordDeleteForward: Editor.Delete(false, byWord: true); break;
+            case MacTextKey.LineDeleteBackward: DeleteToLineEdge(end: false); break;
+            case MacTextKey.LineDeleteForward: DeleteToLineEdge(end: true); break;
+            case MacTextKey.CharDeleteBackward: Editor.Delete(true); break;
+            case MacTextKey.CharDeleteForward: Editor.Delete(false); break;
+            case MacTextKey.KillLineEnd: DeleteToLineEdge(end: true, kill: true); break;
+        }
+    }
+
     private void OnKeyDown(KeyEvent e)
     {
         if (resize != null)
@@ -500,9 +553,33 @@ public sealed partial class EditorSurface
             return;
         }
         if (PhysicalKeys.IsModifier(e.PhysicalKey)) return;
-        bool vertical = e.PhysicalKey is PhysicalKey.ArrowUp or PhysicalKey.ArrowDown or PhysicalKey.PageUp or PhysicalKey.PageDown;
+        bool mac = OperatingSystem.IsMacOS();
+        bool extend = false;
+        var macKey = mac ? MacTextKeys.Classify(e.PhysicalKey, e.Modifiers, out extend) : MacTextKey.None;
+        bool vertical = macKey is MacTextKey.LineUp or MacTextKey.LineDown ||
+            macKey == MacTextKey.None &&
+            e.PhysicalKey is PhysicalKey.ArrowUp or PhysicalKey.ArrowDown or PhysicalKey.PageUp or PhysicalKey.PageDown;
         if (!vertical) preferredX = null;
-        if (!vertical && e.PhysicalKey is not (PhysicalKey.Home or PhysicalKey.End)) upstream = false;
+        bool lineEdge = macKey is MacTextKey.LineStart or MacTextKey.LineEnd or MacTextKey.LineDeleteBackward
+            or MacTextKey.LineDeleteForward or MacTextKey.KillLineEnd;
+        if (!vertical && !lineEdge && e.PhysicalKey is not (PhysicalKey.Home or PhysicalKey.End)) upstream = false;
+        if (macKey != MacTextKey.None)
+        {
+            RunMacTextKey(macKey, extend);
+            e.PreventDefault();
+            return;
+        }
+        // ⌃+방향키는 Mission Control 같은 시스템 동작이라 건드리지 않는다.
+        if (mac && e.Modifiers.HasFlag(KeyModifiers.Control) &&
+            e.PhysicalKey is PhysicalKey.ArrowLeft or PhysicalKey.ArrowRight or PhysicalKey.ArrowUp or PhysicalKey.ArrowDown)
+            return;
+        if (mac && e.Modifiers.HasFlag(KeyModifiers.Meta) && e.Modifiers.HasFlag(KeyModifiers.Alt) &&
+            e.PhysicalKey is PhysicalKey.ArrowLeft or PhysicalKey.ArrowRight or PhysicalKey.ArrowUp or PhysicalKey.ArrowDown
+                or PhysicalKey.Backspace or PhysicalKey.Delete)
+        {
+            e.PreventDefault();
+            return;
+        }
         void Command(Action command)
         {
             e.PreventDefault();

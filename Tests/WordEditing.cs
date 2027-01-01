@@ -51,29 +51,31 @@ static class WordEditing
         Action<PhysicalKey, KeyModifiers> key, KeyModifiers ctrl)
     {
         var surface = window.Surface;
+        // 단어 이동·삭제는 맥에서만 ⌥이고 나머지는 Ctrl이다.
+        var word = OperatingSystem.IsMacOS() ? KeyModifiers.Alt : ctrl;
         open("하나  **두**번째 셋");
         var editor = surface.Editor;
-        key(PhysicalKey.ArrowRight, ctrl);
-        Eq(editor.Caret, 4, "Ctrl+오른쪽은 다음 단어 시작으로 이동");
-        key(PhysicalKey.ArrowRight, ctrl | KeyModifiers.Shift);
-        Eq(editor.SelectedText, "두번째 ", "Ctrl+Shift 선택은 서식 경계를 넘어 뒤 공백까지 포함");
-        key(PhysicalKey.ArrowLeft, ctrl | KeyModifiers.Shift);
+        key(PhysicalKey.ArrowRight, word);
+        Eq(editor.Caret, 4, "단어 오른쪽 이동은 다음 단어 시작으로 이동");
+        key(PhysicalKey.ArrowRight, word | KeyModifiers.Shift);
+        Eq(editor.SelectedText, "두번째 ", "단어 선택 확장은 서식 경계를 넘어 뒤 공백까지 포함");
+        key(PhysicalKey.ArrowLeft, word | KeyModifiers.Shift);
         Eq((editor.Anchor, editor.Caret), (4, 4), "반대 방향으로 선택 축소");
-        key(PhysicalKey.ArrowLeft, ctrl | KeyModifiers.Shift);
+        key(PhysicalKey.ArrowLeft, word | KeyModifiers.Shift);
         Eq((editor.Anchor, editor.Caret), (4, 0), "반대 방향으로 선택 확장");
-        key(PhysicalKey.Delete, ctrl);
+        key(PhysicalKey.Delete, word);
         Eq(Markdown.Write(editor.Doc), "**두**번째 셋", "선택 범위 우선 삭제");
         key(PhysicalKey.KeyZ, ctrl);
         Eq(editor.SelectedText, "하나  ", "삭제 취소 후 선택 복원");
         editor.Move(4);
-        key(PhysicalKey.Delete, ctrl);
-        Eq(editor.Doc.Text, "하나  셋", "Ctrl+Delete");
+        key(PhysicalKey.Delete, word);
+        Eq(editor.Doc.Text, "하나  셋", "단어 앞으로 삭제");
         key(PhysicalKey.KeyZ, ctrl);
-        key(PhysicalKey.Backspace, ctrl);
-        Eq(Markdown.Write(editor.Doc), "**두**번째 셋", "Ctrl+Backspace");
+        key(PhysicalKey.Backspace, word);
+        Eq(Markdown.Write(editor.Doc), "**두**번째 셋", "단어 뒤로 삭제");
         key(PhysicalKey.KeyZ, ctrl);
-        key(PhysicalKey.ArrowLeft, ctrl);
-        Eq(editor.Caret, 0, "Ctrl+왼쪽은 앞 공백과 이전 단어를 건너뜀");
+        key(PhysicalKey.ArrowLeft, word);
+        Eq(editor.Caret, 0, "단어 왼쪽 이동은 앞 공백과 이전 단어를 건너뜀");
 
         Point At(int position, double fraction = 0.4)
         {

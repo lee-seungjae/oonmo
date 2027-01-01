@@ -662,7 +662,7 @@ public sealed partial class EditorSurface
         }
     }
 
-    private void MoveToEdge(bool end, bool document, bool extend)
+    private (int Target, bool Trailing) LineEdge(bool end, bool document)
     {
         EnsureRows();
         var row = rows[Editor.Row];
@@ -670,6 +670,12 @@ public sealed partial class EditorSurface
         int target = document ? (end ? Length : 0) :
             row.Start + (row.Figure != null ? (end ? row.Block.Length : 0) : (end ? row.EndOf(line) : row.StartOf(line)));
         bool trailing = !document && end && !line.HardBreak && target < row.Start + row.Block.Length;
+        return (target, trailing);
+    }
+
+    private void MoveToEdge(bool end, bool document, bool extend)
+    {
+        var (target, trailing) = LineEdge(end, document);
         MoveVisualCaret(target, extend, trailing);
     }
 }
